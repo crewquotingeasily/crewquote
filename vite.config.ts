@@ -7,7 +7,10 @@ import { fileURLToPath } from 'node:url';
 const stub = fileURLToPath(new URL('./src/empty.ts', import.meta.url));
 
 // The Claude viewer refuses a page holding a literal U+FFFD; the Anthropic SDK has one inside a string.
-const escapeOdd = { name: 'escape-ufffd', renderChunk: (code: string) => ({ code: code.replaceAll('\uFFFD', '\\uFFFD'), map: null }) };
+const escapeOdd = {
+  name: 'escape-ufffd',
+  generateBundle(_: unknown, files: Record<string, { type: string; code?: string }>) { for (const f of Object.values(files)) if (f.code) f.code = f.code.replaceAll('\uFFFD', '\\uFFFD'); },
+};
 
 export default defineConfig({
   plugins: [react(), escapeOdd, viteSingleFile()],
