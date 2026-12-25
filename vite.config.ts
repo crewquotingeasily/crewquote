@@ -6,8 +6,11 @@ import { fileURLToPath } from 'node:url';
 // jsPDF can optionally load these for HTML/SVG rendering. CrewQuote only draws text.
 const stub = fileURLToPath(new URL('./src/empty.ts', import.meta.url));
 
+// The Claude viewer refuses a page holding a literal U+FFFD; the Anthropic SDK has one inside a string.
+const escapeOdd = { name: 'escape-ufffd', renderChunk: (code: string) => ({ code: code.replaceAll('\uFFFD', '\\uFFFD'), map: null }) };
+
 export default defineConfig({
-  plugins: [react(), viteSingleFile()],
+  plugins: [react(), escapeOdd, viteSingleFile()],
   resolve: { alias: { html2canvas: stub, dompurify: stub, canvg: stub } },
   build: { minify: false, assetsInlineLimit: 100_000_000 },
 });
