@@ -1,0 +1,34 @@
+// The app runs two ways: as an ordinary web page, and inside a claude.ai artifact, where
+// window.print and direct downloads are blocked and files go through the downloads capability.
+interface Downloads { save(r: { filename: string; data: string | Blob | ArrayBuffer }): Promise<unknown> }
+interface ClaudeHost {
+  use?(n: 'downloads'): Promise<Downloads | null>;
+  hot?: { data?: unknown; snapshot?(f: () => unknown): void; ready?(f: (d: unknown) => void): void };
+}
+declare global { interface Window { claude?: ClaudeHost } }
+
+export const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
+export const canPrint = !framed;
+const downloads: Promise<Downloads | null> = framed && window.claude?.use ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null);
+export const canSaveFiles: Promise<boolean> = framed ? downloads.then(Boolean) : Promise.resolve(true);
+
+/** Resolves to null on success (or when the person says no), otherwise a message to show. */
+export async function saveFile(filename: string, data: string | ArrayBuffer, type: string): Promise<string | null> {
+  if (!framed) {
+    const url = URL.createObjectURL(new Blob([data], { type }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return null;
+  }
+  const d = await downloads;
+  if (!d) return "Files can't be saved from this view. Copy the text instead, or open the page in a browser.";
+  try { await d.save({ filename, data }); return null; } catch (e) {
+    const code = (e as { code?: string })?.code;
+    if (code === 'declined') return null;
+    if (code === 'rate_limited') return 'A save is already waiting for an answer. Try again in a moment.';
+    if (code === 'host_unavailable') return "This app can't save files. Open the page in a browser to save it.";
+    return "The file couldn't be saved from this view.";
+  }
+}
+export const fileName = (s: string, ext: string) => `${s.trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) || 'estimate'}.${ext}`;
