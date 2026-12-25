@@ -2,13 +2,15 @@
 
 A construction estimating tool: crew size, price for a target margin, labor ceiling on a fixed budget, and profit left.
 
+Website: https://crewquotingeasily.github.io/crewquote/
+
     npm install
     npm run dev                # work on it
     npm test                   # calculation, storage, import and quote tests
     npm run build              # writes one self-contained file, dist/index.html
     node tests/browser.cjs     # end-to-end check of the built file (needs Playwright and Chromium)
 
-`dist/index.html` runs on its own: open it in a browser or put it on any static host.
+`dist/index.html` runs on its own: open it in a browser or put it on any static host. Every push to `main` is tested, built and put on the website by `.github/workflows/site.yml`.
 
 - `src/engine.ts` every calculation, no UI. Exact decimals.
 - `src/model.ts` the estimate document and the sample job.
