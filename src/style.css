@@ -40,6 +40,7 @@ fieldset:focus{outline:0}
 .describe textarea{font-size:17px}.describe .acts{align-items:center}.describe .acts .hint{flex:1 1 260px}
 .found{display:grid;gap:8px;justify-items:start}.found .big{font:600 clamp(24px,3vw,32px)/1.1 var(--num)}.tasks{width:min(620px,100%)}.tasks li{display:flex;justify-content:space-between;gap:16px;padding-block:6px;border-block-end:1px solid var(--line)}.tasks b{text-align:end}.tasks span{overflow-wrap:anywhere}
 .dots{list-style:disc;padding-inline-start:22px;display:grid;gap:4px;max-width:70ch}.ask{text-align:start}
+.rates .connect-wrap{justify-self:stretch}
 .band .alert{background:#4a2a20;color:#ffd9c9;border:1px solid #a8583c}
 .area,.connect .box{max-width:360px}.connect .box{width:100%}.connect a{color:inherit;font-weight:600}.steps{list-style:decimal}
 .area{max-width:360px}.rates{border-block-start:1px solid var(--line);padding-block-start:14px;margin-block-start:6px}.rates h3{margin:0}.rates a{color:inherit}

@@ -11,7 +11,7 @@ const plain = (x: object) => Object.fromEntries(Object.entries(x).filter(([k]) =
 const bare = (rows: object[]) => rows.map(plain);
 export function confirmations(e: Estimate): Confirm[] {
   const list: [string, string, string, unknown][] = [
-    ['work', e.workMode === 'quick' ? 'Worker-hours are realistic for this job' : e.briefDeadline ? "I've checked the quantities, pace and hours Claude drafted" : 'Quantities and production rates are realistic for this crew', e.workMode === 'quick' ? 'quickHours' : 'productivity',
+    ['work', e.workMode === 'quick' ? 'Worker-hours are realistic for this job' : e.briefDeadline ? "I've checked the quantities, pace and hours the AI drafted" : 'Quantities and production rates are realistic for this crew', e.workMode === 'quick' ? 'quickHours' : 'productivity',
       e.workMode === 'quick' ? e.quickHours : [bare(e.tasks), e.productivity]],
     ['costs', [...e.materials, ...e.costs].some(x => x.mkt) ? "I've checked these prices with my own suppliers" : 'Material and other cost prices are current', e.costMode === 'quick' ? 'quickCost' : 'contingency',
       e.costMode === 'quick' ? e.quickCost : [bare(e.materials), bare(e.costs), e.contingency, e.contingencyMode]],

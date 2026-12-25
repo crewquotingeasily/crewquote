@@ -17,7 +17,7 @@ Website: https://crewquotingeasily.github.io/crewquote/
 - `src/engine.ts` every calculation, no UI. Exact decimals.
 - `src/model.ts` the estimate document and the sample job.
 - `src/customer.ts` the allow-list: the only fields a customer quote can contain.
-- `src/describe.ts` "Describe the job": the prompt, the checks on Claude's answer, and how it fills the task list.
+- `src/describe.ts` "Describe the job": the prompt, the checks on the AI's answer, and how it fills the task list.
 - `src/rates.ts` current rates: what to look up, and which answers are trusted enough to use.
 - `src/readiness.ts` what still needs confirming.
 - `src/storage.ts` browser saving, backup export and validated import.
@@ -30,6 +30,7 @@ Choices worth knowing:
 - Under "actual hours", nobody is paid while waiting on a crew limit. Use "full shifts" if they are.
 - With the owner on a one-wage crew, the owner is one of the workers and works an equal share of the hours.
 - In a mixed crew the hours entered per role are the payroll; coverage is checked against the work.
-- "Describe the job" asks Claude: through the viewer's account when the page is open in Claude, and with the visitor's own API key on the website (`src/api.ts`). The key stays in their browser and is never put in this repository. Claude drafts tasks; the engine does the arithmetic. Without a key, tasks are typed in.
+- "Describe the job" asks Claude when the page is open in Claude, and Gemini on the website, with the visitor's own free key (`src/gemini.ts`). It moves to the next free model when one is used up. The AI drafts tasks; the engine does the arithmetic. Without a key, tasks are typed in.
+- Rate lookups need web search, which free Gemini keys don't have on current models, so on the website they need the visitor's own Claude API key (`src/api.ts`). Keys (`src/keys.ts`) stay in the browser and are never put in this repository.
 - Looked-up rates come from web search through Claude. A price moves by itself only while it is still the looked-up value; typed prices, unconfirmed sources and jumps over 50% wait for a tap. Estimates that are ready to send don't move.
 - No local wage, tax or overtime rule is built in.

@@ -1,17 +1,12 @@
 // Asking Claude from the public website, with the visitor's own Claude API key. The key is kept in
 // this browser and sent only to api.anthropic.com. It is never part of an estimate, quote or backup.
+// On the website this does the rate lookups, which need web search; Gemini drafts the tasks.
 import Anthropic from '@anthropic-ai/sdk';
 import { extractJson } from './rates';
 import type { Sample } from './platform';
 
-const MODEL = 'claude-opus-5-6', KEY = 'crewquote:apikey', MAX_SEARCHES = 12, MAX_RESUMES = 4;
+const MODEL = 'claude-opus-5-6', MAX_SEARCHES = 12, MAX_RESUMES = 4;
 type Message = Anthropic.Beta.Messages.BetaMessage;
-
-const store = (k: 'localStorage' | 'sessionStorage') => { try { return window[k]; } catch { return null; } };
-export const savedKey = (): string => { try { return store('sessionStorage')?.getItem(KEY) ?? store('localStorage')?.getItem(KEY) ?? ''; } catch { return ''; } };
-export function forgetKey() { for (const s of [store('localStorage'), store('sessionStorage')]) try { s?.removeItem(KEY); } catch { /* storage is off */ } }
-/** False when the browser won't store it; the key then lasts until the page closes. */
-export function keepKey(key: string, remember: boolean): boolean { forgetKey(); try { store(remember ? 'localStorage' : 'sessionStorage')!.setItem(KEY, key); return true; } catch { return false; } }
 
 const client = (apiKey: string) => new Anthropic({ apiKey, dangerouslyAllowBrowser: true }); // the visitor's own key, typed in by them
 

@@ -1,5 +1,5 @@
-// "Describe the job": Claude drafts a task list from plain words, and the ordinary engine turns
-// that list into worker-hours, crew and days. Claude never supplies the totals, wages or prices.
+// "Describe the job": an AI drafts a task list from plain words, and the ordinary engine turns
+// that list into worker-hours, crew and days. The AI never supplies the totals, wages or prices.
 import { D, jobCost } from './engine';
 import { newCost, newMaterial, newTask, type Estimate, type Task } from './model';
 
@@ -111,17 +111,19 @@ export function applyDraft(e: Estimate, d: Draft, brief: string): Estimate {
   return { ...next, briefDeadline: 'assumed', job: { ...next.job, days: days ? String(days) : '' } };
 }
 
-export function describeError(code: string | undefined, usage: boolean, detail?: string): string {
+/** `ai` is who answered; anything that doesn't say is Claude. */
+export function describeError(code: string | undefined, usage = false, detail?: string, ai = 'Claude'): string {
   switch (code) {
-    case 'bad_key': return "Claude didn't accept that key. It may be mistyped, turned off or deleted.";
+    case 'bad_key': return `${ai} didn't accept that key. It may be mistyped, turned off or deleted.`;
     case 'billing': return 'Your Claude API account needs credit. Add some in the Claude Console, then try again.';
-    case 'not_accepted': return detail ? `Claude turned the request down: "${detail}"` : 'Claude turned the request down. Check your account in the Claude Console.';
+    case 'free_limit': return "Gemini's free use is used up for now. Wait a minute and try again. If that doesn't help, today's limit is reached and it resets at midnight Pacific time.";
+    case 'not_accepted': return `${ai} turned the request down${detail ? `: "${detail}"` : '. Check your account.'}`;
     case 'rate_limited': return usage ? "You've reached your Claude usage limit. Try again later, or add the tasks yourself below." : 'Claude is getting too many requests, or your account reached its limit. Try again in a few minutes.';
     case 'not_granted': return "This page isn't allowed to ask Claude. Reopen it and choose Allow, or add the tasks yourself below.";
     case 'session_expired': return 'Sign in to Claude again, then retry.';
-    case 'invalid_json': case 'empty_completion': return "Claude's answer couldn't be read. Try again, or shorten the description.";
-    case 'refused': return "Claude couldn't help with that description. Try wording it differently.";
+    case 'invalid_json': case 'empty_completion': return `${ai}'s answer couldn't be read. Try again, or shorten the description.`;
+    case 'refused': return `${ai} couldn't help with that description. Try wording it differently.`;
     case 'sampling_disabled': case 'not_declared': case 'capability_disabled': case 'capability_removed': return "Claude isn't available in this view. Add the tasks yourself below.";
-    default: return "Claude couldn't be reached. Check your connection and try again.";
+    default: return `${ai} couldn't be reached. Check your connection and try again.`;
   }
 }
