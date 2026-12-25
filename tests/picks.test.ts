@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_JOBS, CATALOG, catalogJob, findJobs } from '../src/catalog';
-import { addJob, canSplit, dropJob, lastMaterials, materialsFor, otherCosts, overlaps, plan, setJob, setMaterials, setOther } from '../src/picks';
+import { addJob, canSplit, dropJob, lastMaterials, materialsFor, otherCosts, overlaps, plan, scopeText, setJob, setMaterials, setOther, sizeFrom } from '../src/picks';
 import { blankEstimate, newMaterial, sampleEstimate, type Estimate } from '../src/model';
 import { evaluate, parseNum } from '../src/engine';
 import { cleanEstimate, blankCompany } from '../src/storage';
 import { customerQuote } from '../src/customer';
 import { confirmations } from '../src/readiness';
-import { rateItems } from '../src/rates';
-import { applyDraft, readDraft } from '../src/describe';
 
 const job = (id: string) => catalogJob(id)!;
 const pick = (e: Estimate, id: string, size: string, past: Estimate[] = []) => { const x = addJob(e, job(id), past); return setJob(x, x.tasks.at(-1)!.id, { qty: size }); };
@@ -31,7 +29,7 @@ describe('the job list', () => {
   });
 });
 
-describe('picking jobs without AI', () => {
+describe('picking jobs', () => {
   it('adds jobs from different trades into one price: pay, taxes, materials, cut', () => {
     let e = two(); e = setMaterials(e, e.tasks[0], '2000'); e = setMaterials(e, e.tasks[1], '500'); e = setOther(e, '500');
     const r = evaluate(e);
@@ -80,18 +78,34 @@ describe('picking jobs without AI', () => {
     const e = pick(pick(blankEstimate(), 'bath:full-bathroom-remodel', '50'), 'bath:toilet', '1'); expect(overlaps(e)).toEqual(['Full bathroom remodel']);
     expect(overlaps(pick(pick(blankEstimate(), 'bath:full-bathroom-remodel', '50'), 'roof:flashing', '10'))).toEqual([]);
   });
-  it('survives saving, hides pay and costs from the customer, and is not searched as a price', () => {
+  it('survives saving, and hides pay and costs from the customer', () => {
     let e = two(); e = setMaterials(setJob(e, e.tasks[0].id, { wage: '41.37' }), e.tasks[0], '2345.67'); e = cleanEstimate(JSON.parse(JSON.stringify(e)));
     expect([e.tasks[0].job, e.tasks[0].wage]).toEqual(['pool:pool-steel', '41.37']);
     const q = JSON.stringify(customerQuote(e, evaluate(e), blankCompany(), false)); for (const s of ['41.37', '2345', '2,345', 'Materials for']) expect(q).not.toContain(s);
-    expect(rateItems(e).map(i => i.kind)).toEqual(['wage']);
   });
   it('estimates saved before this feature open unchanged and keep their confirmations', () => {
     const now = sampleEstimate(), before = JSON.parse(JSON.stringify(now)); before.tasks.forEach((t: Record<string, unknown>) => { delete t.job; delete t.wage; });
     expect(String(evaluate(cleanEstimate(before)).price)).toBe(String(evaluate(now).price));
     expect(confirmations(cleanEstimate(before))[0].print).not.toMatch(/"job"|"wage":""/);
   });
-  it('a later description replaces the picked tasks rather than adding the same work twice', () => {
-    const e = applyDraft(two(), readDraft({ project: 'x', tasks: [{ task: 'All', worker_hours: 8 }] })!, 'x'); expect(Number(evaluate(e).H)).toBe(8);
+  it('shows no price while any job still needs its size or hours', () => {
+    const full = setOther(two(), '0'); expect(evaluate(full).price).not.toBeNull();
+    for (const x of [addJob(full, job('roof:flashing'), []), addJob(full, 'roof:other', []), setJob(full, full.tasks[1].id, { qty: 'abc' }), setJob(full, full.tasks[1].id, { rate: '' }), setMaterials(full, full.tasks[0], 'abc'), setOther(full, '5x')]) {
+      const r = evaluate(x); expect([r.price, r.minQuote, r.profit]).toEqual([null, null, null]); expect(r.issues.some(i => i.level === 'missing' || i.level === 'error')).toBe(true);
+    }
+  });
+  it('turns the picked jobs into a scope with sizes only', () => {
+    let e = two(); e = setJob(setMaterials(e, e.tasks[0], '2345'), e.tasks[0].id, { wage: '41' }); e = pick(e, 'bath:toilet', '2');
+    expect(scopeText(e)).toBe('Pool steel: 650 sq ft\nTear off shingles, one layer: 22 squares\nToilet: 2'); expect(scopeText(blankEstimate())).toBe('');
+  });
+  it('works out a size from feet and inches', () => {
+    expect([sizeFrom('sq ft', '20', '12.5'), sizeFrom('square', '40', '55'), sizeFrom('cu yd', '27', '12', '4'), sizeFrom('cu yd', '27', '12'), sizeFrom('sq ft', '20', ''), sizeFrom('sq ft', 'x', '3'), sizeFrom('sq ft', '-2', '3')]).toEqual(['250', '22', '4', null, null, null, null]);
+  });
+  it('estimates from the AI version open with the same price, and keep the written description', () => {
+    const now = two(), was = JSON.parse(JSON.stringify(now)), mkt = { mkt: '25.00', mktLow: '20', mktHigh: '30', mktAt: 5, mktSrc: 'https://x.example', mktAsOf: '2026', mktOk: true };
+    Object.assign(was, { brief: 'Reroof the garage', briefNotes: 'One layer', briefQuestions: 'Pitch?', briefWait: '', briefAt: 9, keepRates: true }); Object.assign(was.single, mkt); was.materials.forEach((m: object) => Object.assign(m, mkt, { drafted: true })); was.job.notes = 'Call first';
+    const e = cleanEstimate(was); expect(String(evaluate(e).price)).toBe(String(evaluate(now).price)); expect(e.job.notes).toBe('Call first\n\nJob description: Reroof the garage\n\nAssumed: One layer');
+    expect(cleanEstimate(JSON.parse(JSON.stringify(e)))).toEqual(e); expect(JSON.stringify(e)).not.toMatch(/mkt|briefAt|drafted/);
+    expect(JSON.stringify(customerQuote(e, evaluate(e), blankCompany(), false))).not.toContain('garage');
   });
 });

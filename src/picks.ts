@@ -1,4 +1,4 @@
-// Pricing without AI. Picked jobs are ordinary tasks and their materials are ordinary material lines, so the same
+// Picked jobs are ordinary tasks and their materials are ordinary material lines, so the same
 // engine prices them and nothing is counted twice. Runs entirely in the page: no limit and no network.
 import { D, jobCost, parseNum } from './engine';
 import { catalogJob, tabOf, type CatalogJob } from './catalog';
@@ -6,7 +6,7 @@ import { newCost, newMaterial, newTask, type Estimate, type Task } from './model
 
 const num = (raw: string) => { const n = parseNum(raw); return n === 'blank' || n === 'bad' || n.lte(0) ? null : n; };
 const used = (t: Task) => !!(t.desc.trim() || t.qty.trim() || t.rate.trim() || t.hours.trim() || t.job);
-/** Everything in the project, including tasks typed in or drafted from a description. */
+/** Everything in the project, including tasks typed in. */
 export const picked = (e: Estimate) => (e.workMode === 'detailed' ? e.tasks.filter(used) : []);
 const matId = (task: string) => `m-${task}`, OTHER = 'other-costs';
 const priced = (e: Estimate) => e.materials.some(m => m.price.trim()) || e.costs.some(c => c.amount.trim());
@@ -83,3 +83,14 @@ export function overlaps(e: Estimate): string[] {
 export const tradeName = (t: Task) => tabOf(t.job)?.name ?? '';
 /** The speed or pay has been changed from the starting value. */
 export const ownSpeed = (t: Task) => { const j = catalogJob(t.job), a = num(t.rate); return !!j && !!a && !a.eq(D(j.rate)); };
+
+export const unitName = (u: string) => (u === 'square' ? 'squares' : u === 'each' ? '' : u);
+/** The picked jobs as plain lines for the customer: what and how much, never speeds, hours or costs. */
+export const scopeText = (e: Estimate) => picked(e).filter(t => t.desc.trim()).map(t => (t.method === 'rate' && t.unit !== 'hours' && num(t.qty) ? `${t.desc.trim()}: ${t.qty.trim()} ${unitName(t.unit)}`.trim() : t.desc.trim())).join('\n');
+/** Size from feet, and inches of depth for volumes. Null until everything it needs is a number. */
+export function sizeFrom(unit: string, length: string, width: string, depth = ''): string | null {
+  const l = num(length), w = num(width), d = unit === 'cu yd' ? num(depth) : D(1);
+  if (!l || !w || !d) return null;
+  const area = l.times(w);
+  return (unit === 'square' ? area.div(100) : unit === 'cu yd' ? area.times(d).div(324) : area).toDecimalPlaces(1).toString();
+}

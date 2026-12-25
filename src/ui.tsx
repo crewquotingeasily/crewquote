@@ -9,9 +9,11 @@ export const Goto = createContext<(field: string) => void>(() => {});
 interface FieldProps {
   f: string; label: string; v: string; on: (v: string) => void; pre?: string; post?: string; hint?: ReactNode; ph?: string;
   text?: boolean; area?: boolean; type?: string; list?: string; copy?: boolean; cls?: string;
+  /** The field whose problem to show, when this is a second way to fill it in. */
+  is?: string;
 }
-export function Field({ f, label, v, on, pre, post, hint, ph, text, area, type, list, copy, cls }: FieldProps) {
-  const issue = useContext(Issues).get(f);
+export function Field({ f, label, v, on, pre, post, hint, ph, text, area, type, list, copy, cls, is }: FieldProps) {
+  const issue = useContext(Issues).get(is ?? f);
   const id = `f-${f}${copy ? '-copy' : ''}`;
   const bad = issue && issue.level !== 'missing' ? issue.msg : null;
   const props = {

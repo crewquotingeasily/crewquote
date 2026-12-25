@@ -4,16 +4,26 @@ import { createRoot } from 'react-dom/client';
 import './style.css';
 import { blankEstimate, localDate, sampleEstimate, uid, type Company, type Estimate } from './model';
 import { evaluate, fmtHours, money, plural, type Issue, type Section } from './engine';
-import { Library, browserStore, cleanEstimate, type SaveResult } from './storage';
+import { Library, browserStore, cleanEstimate, forgetOldKeys, type SaveResult } from './storage';
 import { readiness } from './readiness';
 import { customerQuote } from './customer';
 import { Goto, Issues } from './ui';
 import { CostSection, JobSection, PaySection, SectionBox, WorkSection, type Edit } from './sections';
-import { Board, Describe, Compare, ConfirmCtx, LibraryDialog, MathDialog, QuoteDialog, QuoteDoc, Summary, type Actions, type LibActions } from './panels';
+import { Picker } from './picker';
+import { picked } from './picks';
+import { Board, Compare, ConfirmCtx, LibraryDialog, MathDialog, QuoteDialog, QuoteDoc, Summary, type Actions, type LibActions } from './panels';
 
 type View = null | 'library' | 'math' | 'quote';
 interface Toast { msg: string; undo?: () => void }
 interface Boot { est: Estimate; view: View }
+/** Estimates that use something only the detailed part shows open with it unfolded. */
+const detailed = (e: Estimate) => e.isSample || e.payMode === 'mixed' || e.priceMode === 'budget' || !!e.baseline || (e.workMode === 'quick' && !!e.quickHours.trim());
+/** The simple field for a detailed one, so "fix this" lands where people are already working. */
+const SIMPLE: Record<string, string> = { name: 'q-name', client: 'q-client', scope: 'q-scope', wage: 'q-wage', burden: 'q-burden', margin: 'q-margin', days: 'q-days', crew: 'q-crew', 'cost.other-costs.amount': 'q-other', quickHours: 'find-job' };
+function simple(e: Estimate, field: string) {
+  const t = /^(?:task\.(.+)\.(\w+)|mat\.m-(.+)\.price)$/.exec(field), i = t ? picked(e).findIndex(x => x.id === (t[1] ?? t[3])) : -1;
+  return document.getElementById(`f-${t ? `p-${i}-${t[3] ? 'mat' : t[2]}` : SIMPLE[field]}`);
+}
 
 function App({ lib, boot }: { lib: Library; boot: Boot }) {
   const [est, setEst] = useState(boot.est);
@@ -22,7 +32,7 @@ function App({ lib, boot }: { lib: Library; boot: Boot }) {
   const [toast, setToast] = useState<Toast | null>(null);
   const [saved, setSaved] = useState<SaveResult | 'pending' | null>(lib.get(boot.est.id) ? { ok: true, at: boot.est.updatedAt } : null);
   const [open, setOpen] = useState<Record<string, boolean>>(() => { const wide = window.innerWidth >= 900; return { job: true, work: wide, costs: wide, pay: wide }; });
-  const [sheet, setSheet] = useState(false);
+  const [sheet, setSheet] = useState(false), [more, setMore] = useState(() => detailed(boot.est));
   const live = useRef({ est, view, dirty: false }); live.current.est = est; live.current.view = view;
 
   /* Saving: shortly after typing stops, and at once if the page is hidden or closed. */
@@ -46,7 +56,7 @@ function App({ lib, boot }: { lib: Library; boot: Boot }) {
     setEst(x => ({ ...f(x), updatedAt: Date.now() }));
     if (undo) setToast({ msg: undo, undo: () => { live.current.dirty = true; setEst(x => x.id === before.id ? { ...before, updatedAt: Date.now() } : x); } });
   }, []);
-  const show = (e: Estimate, save = true, stay = false) => { flush(); if (save) { setSaved(lib.save(e)); lib.open(e.id); } else setSaved(null); setEst(e); setView(null); setSheet(false); setOpen(o => ({ ...o, job: true })); if (!stay) window.scrollTo(0, 0); };
+  const show = (e: Estimate, save = true, stay = false) => { flush(); if (save) { setSaved(lib.save(e)); lib.open(e.id); } else setSaved(null); setEst(e); setMore(detailed(e)); setView(null); setSheet(false); setOpen(o => ({ ...o, job: true })); if (!stay) window.scrollTo(0, 0); };
   ConfirmCtx.set = (k, print) => edit(e => { const c = { ...e.confirmed }; if (print === null) delete c[k]; else c[k] = print; return { ...e, confirmed: c }; });
 
   const r = useMemo(() => evaluate(est), [est]);
@@ -56,9 +66,9 @@ function App({ lib, boot }: { lib: Library; boot: Boot }) {
 
   const goto = useCallback((field: string) => {
     setSheet(false);
-    if (field.startsWith('company.')) setView('quote');
+    setView(field.startsWith('company.') ? 'quote' : null);
     setTimeout(() => {
-      const el = document.getElementById(`f-${field}`), sec = el?.closest<HTMLElement>('[data-sec]')?.dataset.sec;
+      const el = simple(live.current.est, field) ?? document.getElementById(`f-${field}`), sec = el?.closest<HTMLElement>('[data-sec]')?.dataset.sec;
       if (sec) setOpen(o => ({ ...o, [sec]: true }));
       for (let d = el?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
       setTimeout(() => { el?.scrollIntoView({ block: 'center' }); (el?.matches('fieldset') ? el.querySelector<HTMLElement>('input:checked') : el)?.focus({ preventScroll: true }); }, 30);
@@ -68,7 +78,7 @@ function App({ lib, boot }: { lib: Library; boot: Boot }) {
   const newEstimate = () => show(blankEstimate(lib.nextNumber()));
   const act: Actions = {
     math: () => { setSheet(false); setView('math'); }, quote: () => { setSheet(false); setView('quote'); },
-    compare: () => { setSheet(false); edit(e => ({ ...e, baseline: { ...e, baseline: null } }), 'Baseline saved. Now change anything.'); setTimeout(() => { const p = document.getElementById('compare-panel'); p?.scrollIntoView({ block: 'center' }); p?.focus({ preventScroll: true }); }, 60); },
+    compare: () => { setSheet(false); setMore(true); edit(e => ({ ...e, baseline: { ...e, baseline: null } }), 'Baseline saved. Now change anything.'); setTimeout(() => { const p = document.getElementById('compare-panel'); p?.scrollIntoView({ block: 'center' }); p?.focus({ preventScroll: true }); }, 60); },
     repriced: () => edit(e => ({ ...e, priceMode: 'price', customQuote: '' }), 'Now quoting the minimum for your target.'),
   };
   const libAct: LibActions = {
@@ -79,7 +89,7 @@ function App({ lib, boot }: { lib: Library; boot: Boot }) {
       const gone = id === est.id ? live.current.est : lib.get(id)!;
       if (id === est.id) live.current.dirty = false;
       const ok = lib.remove(id);
-      if (id === est.id) { const next = lib.list()[0]; if (next) { setEst(next); lib.open(next.id); setSaved({ ok: true, at: next.updatedAt }); } else { setEst(sampleEstimate()); lib.open(null); setSaved(null); } }
+      if (id === est.id) { const next = lib.list()[0]; if (next) { setEst(next); lib.open(next.id); setSaved({ ok: true, at: next.updatedAt }); } else { setEst(blankEstimate(lib.nextNumber())); lib.open(null); setSaved(null); } }
       setToast(ok ? { msg: `Deleted “${gone.job.name || 'Untitled estimate'}”.`, undo: () => show(gone) } : { msg: "This browser wouldn't delete it." });
       setView('library');
     },
@@ -108,18 +118,23 @@ function App({ lib, boot }: { lib: Library; boot: Boot }) {
       <h1>CrewQuote</h1>
       <div className="now"><b>{est.job.name || 'Untitled estimate'}</b><small role="status">{status}</small></div>
       <button className="btn ghost" id="open-library" onClick={() => { flush(); setView('library'); }}>Estimates</button>
-      <button className="btn go" id="new-estimate" onClick={newEstimate}>New estimate</button>
+      <button className="btn ghost" id="new-estimate" onClick={newEstimate}>New estimate</button>
     </div></header>
-    <div className="band"><div className="in"><Describe key={est.id} e={est} r={r} edit={edit} ready={ready.ready} live={() => live.current.est} past={() => lib.list()} startNew={(f, stay) => show(f(blankEstimate(lib.nextNumber())), true, stay)} /><Board e={est} r={r} edit={edit} /></div></div>
-    <main className="in">
-      <div className="left">
+    <main className="in start">
         {saved && saved !== 'pending' && !saved.ok && <p className="alert" role="alert">Not saved. {saved.reason} Your work stays on screen until you close this page, so copy a backup from Estimates.</p>}
         {est.isSample && <p className="sample" id="f-sample" tabIndex={-1}><span><b>Sample job.</b> Every number here is an example, not a local rate or rule.</span><button className="btn small" id="make-mine" onClick={() => edit(e => ({ ...e, isSample: false }), 'This is now your estimate.')}>Make it mine</button></p>}
+      <Picker key={est.id} e={est} r={r} edit={edit} past={() => lib.list()} startNew={(f, stay) => show(f(blankEstimate(lib.nextNumber())), true, stay)} quote={act.quote} />
+    </main>
+    <details className="more" id="more" open={more} onToggle={x => setMore(x.currentTarget.open)}>
+    <summary><span className="in"><b>More detail</b> <span>Crew options, a price the customer already set, itemized costs, overtime and mixed pay. You don't need this for a normal quote.</span></span></summary>
+    <div className="band"><div className="in"><Board e={est} r={r} edit={edit} /></div></div>
+    <div className="in work">
+      <div className="left">
         <Compare e={est} r={r} restore={() => edit(e => ({ ...e.baseline!, id: e.id, confirmed: e.confirmed, baseline: e.baseline }), 'Baseline restored.')} clear={() => edit(e => ({ ...e, baseline: null }), 'Comparison closed.')} />
         {secs.map(([id, title, total, Body]) => <SectionBox key={id} id={id} title={title} total={total} open={open[id]} toggle={() => setOpen(o => ({ ...o, [id]: !o[id] }))} issues={ready.fixes}><Body e={est} r={r} edit={edit} /></SectionBox>)}
       </div>
       <aside className="side" aria-label="Job summary"><h2>Job summary</h2>{sum}</aside>
-    </main>
+    </div></details>
     <div className="dock">
       <button id="dock" aria-expanded={sheet} onClick={() => setSheet(true)}>
         <span><small>{est.priceMode === 'budget' ? 'Fixed price' : r.priceIsCustom ? 'Your quote' : 'Quote'}</small><b>{money(r.price)}</b></span>
@@ -155,10 +170,11 @@ function ToastBar({ t, done }: { t: Toast; done: () => void }) {
 
 const root = createRoot(document.getElementById('root')!);
 function start(data: unknown) {
+  forgetOldKeys();
   const lib = new Library(browserStore());
   let est: Estimate | null = null, view: View = null;
   try { const d = data as { est?: unknown; view?: View } | null; if (d?.est) { est = cleanEstimate(d.est); view = d.view ?? null; } } catch { /* fall back to what was saved */ }
-  est ??= lib.get(lib.currentId) ?? lib.list()[0] ?? sampleEstimate();
+  est ??= lib.get(lib.currentId) ?? lib.list()[0] ?? blankEstimate(lib.nextNumber());
   root.render(<App lib={lib} boot={{ est, view }} />);
 }
 const hot = window.claude?.hot;

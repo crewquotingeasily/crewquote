@@ -51,6 +51,10 @@ export class Library {
     return `${y}-${String(Math.max(0, ...used) + 1).padStart(3, '0')}`;
   }
 }
+/** Older versions let people save AI keys here. Nothing uses them now, so they don't stay behind. */
+export function forgetOldKeys() {
+  for (const s of ['localStorage', 'sessionStorage'] as const) for (const k of ['crewquote:geminikey', 'crewquote:apikey']) try { window[s].removeItem(k); } catch { /* storage is off */ }
+}
 export function browserStore(): Store | null { try { return window.localStorage; } catch { return null; } }
 
 /* ---------- backup ---------- */
@@ -114,6 +118,9 @@ export function cleanEstimate(x: unknown, at = 'estimate', nested = false): Esti
     oneOf(c.kind, ['equipment', 'rental', 'subcontractor', 'hauling', 'permit', 'other', 'overhead'], `${at}.costs[${i}].kind`);
   });
   if (!e.id) e.id = uid();
+  // Older versions had a written job description. Keep those words in the private notes.
+  const old = ([['Job description', x.brief], ['Assumed', x.briefNotes]] as [string, unknown][]).filter((p): p is [string, string] => typeof p[1] === 'string' && !!p[1].trim());
+  if (old.length) e.job.notes = [e.job.notes, ...old.map(([k, v]) => `${k}: ${v.trim()}`)].filter(s => s.trim()).join('\n\n').slice(0, 20000);
   return e;
 }
 

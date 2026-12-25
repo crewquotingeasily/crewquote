@@ -1,4 +1,4 @@
-// Every job that can be picked without AI, by trade tab. One line each: name | unit | units one worker finishes in an hour | fewest people.
+// Every job that can be picked, by trade tab. One line each: name | unit | units one worker finishes in an hour | fewest people.
 // "!" marks a whole job that already covers its usual parts. The speeds are rough starting points, never local rules or
 // guarantees: the page says so, each one can be changed, and a changed speed is reused on the contractor's next job.
 export interface CatalogJob { id: string; tab: string; name: string; unit: string; rate: string; min: string; whole: boolean }

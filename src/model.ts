@@ -6,10 +6,6 @@ export type TaskMethod = 'rate' | 'full' | 'adjusted';
 export type CostKind = 'equipment' | 'rental' | 'subcontractor' | 'hauling' | 'permit' | 'other' | 'overhead';
 export type Basis = 'flat' | 'daily';
 
-/** The last market lookup for one price. The price itself lives in its own field. */
-export interface Market { mkt: Raw; mktLow: Raw; mktHigh: Raw; mktAt: number; mktSrc: string; mktAsOf: string; mktOk: boolean }
-export const NO_MARKET: Market = { mkt: '', mktLow: '', mktHigh: '', mktAt: 0, mktSrc: '', mktAsOf: '', mktOk: false };
-
 export interface Task {
   id: string; desc: string; method: TaskMethod;
   qty: Raw; unit: string; rate: Raw; hours: Raw;
@@ -17,9 +13,9 @@ export interface Task {
   /** Which job in the built-in list this came from, if any, and pay for this work when it differs from the crew wage. */
   job: string; wage: Raw;
 }
-export interface Material extends Market { drafted: boolean; id: string; desc: string; qty: Raw; unit: string; price: Raw; waste: Raw }
-export interface CostLine extends Market { drafted: boolean; id: string; kind: CostKind; desc: string; basis: Basis; amount: Raw }
-export interface Role extends Market {
+export interface Material { id: string; desc: string; qty: Raw; unit: string; price: Raw; waste: Raw }
+export interface CostLine { id: string; kind: CostKind; desc: string; basis: Basis; amount: Raw }
+export interface Role {
   id: string; name: string; owner: boolean; count: Raw; wage: Raw; regHours: Raw; otHours: Raw;
   otMult: Raw; burden: Raw; fixed: Raw; minRate: Raw;
 }
@@ -34,7 +30,7 @@ export interface Estimate {
   costMode: 'quick' | 'detailed'; quickCost: Raw; materials: Material[]; costs: CostLine[];
   contingencyMode: 'flat' | 'percent'; contingency: Raw;
   payMode: 'single' | 'mixed';
-  single: Market & {
+  single: {
     wage: Raw; burden: Raw; crew: Raw; minCrew: Raw; payBasis: 'actual' | 'full';
     otAfter: Raw; otMult: Raw; fixed: Raw; minRate: Raw;
     ownerOn: boolean; ownerRate: Raw; ownerBurden: Raw;
@@ -43,8 +39,8 @@ export interface Estimate {
   margin: Raw; priceMode: 'price' | 'budget'; customQuote: Raw; contractPrice: Raw;
   taxLabel: string; taxRate: Raw;
   quote: { clientContact: string; exclusions: string; terms: string; validUntil: string };
-  /** The plain-words description, and what Claude assumed or asked. Lists are one item per line. */
-  brief: string; briefNotes: string; briefQuestions: string; briefDeadline: '' | 'stated' | 'kept' | 'assumed'; briefWait: Raw; briefAt: number; keepRates: boolean;
+  /** Where the working days came from: typed, or worked out from the crew ('assumed'), which later changes may update. */
+  briefDeadline: '' | 'stated' | 'kept' | 'assumed';
   confirmed: Record<string, string>;
   baseline: Estimate | null;
 }
@@ -68,12 +64,12 @@ export const newTask = (p: Partial<Task> = {}): Task => ({
   minCrew: '', maxCrew: '', trade: '', freshDay: false, job: '', wage: '', ...p,
 });
 export const newMaterial = (p: Partial<Material> = {}): Material =>
-  ({ id: uid(), desc: '', qty: '', unit: 'each', price: '', waste: '', drafted: false, ...NO_MARKET, ...p });
+  ({ id: uid(), desc: '', qty: '', unit: 'each', price: '', waste: '', ...p });
 export const newCost = (p: Partial<CostLine> = {}): CostLine =>
-  ({ id: uid(), kind: 'equipment', desc: '', basis: 'flat', amount: '', drafted: false, ...NO_MARKET, ...p });
+  ({ id: uid(), kind: 'equipment', desc: '', basis: 'flat', amount: '', ...p });
 export const newRole = (p: Partial<Role> = {}): Role => ({
   id: uid(), name: '', owner: false, count: '1', wage: '', regHours: '', otHours: '', otMult: '',
-  burden: '', fixed: '', minRate: '', ...NO_MARKET, ...p,
+  burden: '', fixed: '', minRate: '', ...p,
 });
 
 export function blankEstimate(number = ''): Estimate {
@@ -85,12 +81,12 @@ export function blankEstimate(number = ''): Estimate {
     payMode: 'single',
     single: {
       wage: '', burden: '', crew: '', minCrew: '', payBasis: 'actual', otAfter: '', otMult: '', fixed: '', minRate: '',
-      ownerOn: false, ownerRate: '', ownerBurden: '', ...NO_MARKET,
+      ownerOn: false, ownerRate: '', ownerBurden: '',
     },
     roles: [newRole({ name: 'Lead' }), newRole({ name: 'Helper', count: '2' })], solveFor: '', plannedDays: '',
     margin: '', priceMode: 'price', customQuote: '', contractPrice: '', taxLabel: 'Sales tax', taxRate: '',
     quote: { clientContact: '', exclusions: '', terms: '', validUntil: '' },
-    brief: '', briefNotes: '', briefQuestions: '', briefDeadline: '', briefWait: '', briefAt: 0, keepRates: true, confirmed: {}, baseline: null,
+    briefDeadline: '', confirmed: {}, baseline: null,
   };
 }
 

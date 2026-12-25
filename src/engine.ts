@@ -58,7 +58,7 @@ class Reader {
 
 export interface WorkTask { id: string; desc: string; hours: Num; full: Num | null; min: number; max: number | null; trade: string; freshDay: boolean; wage?: Num | null }
 const tradeKey = (s: string) => s.trim().toLowerCase();
-const taskBlank = (t: Task) => !t.desc.trim() && !t.qty.trim() && !t.rate.trim() && !t.hours.trim();
+const taskBlank = (t: Task) => !t.job && !t.desc.trim() && !t.qty.trim() && !t.rate.trim() && !t.hours.trim();
 
 /** Quantity ÷ units per worker-hour. */
 export const hoursFromQuantity = (qty: Num, rate: Num) => qty.div(rate);
@@ -70,6 +70,7 @@ function readWork(est: Estimate, r: Reader): { H: Num | null; tasks: WorkTask[];
   }
   const prod = r.pct(est.productivity, 'work', 'productivity', { label: 'productivity', def: 100, gt0: true, max: 1000 });
   const tasks: WorkTask[] = [];
+  let whole = true; // false while any task still lacks its hours: a price that leaves work out is worse than none
   est.tasks.forEach((t, i) => {
     if (taskBlank(t)) return;
     const f = (k: string) => `task.${t.id}.${k}`;
@@ -86,14 +87,15 @@ function readWork(est: Estimate, r: Reader): { H: Num | null; tasks: WorkTask[];
     if (full && prod) hours = full.div(prod);
     const mn = r.num(t.minCrew, 'work', f('minCrew'), { label: 'minimum crew', def: 1, min: 1, int: true, max: 10000 });
     const mx = r.num(t.maxCrew, 'work', f('maxCrew'), { label: 'maximum crew', optional: true, min: 1, int: true, max: 10000 });
-    if (mn && mx && mx.lt(mn)) { r.add('error', 'work', f('maxCrew'), `Maximum crew for ${name} is below its minimum.`); return; }
-    if (hours && mn) tasks.push({ id: t.id, desc: name, hours, full, min: mn.toNumber(), max: mx ? mx.toNumber() : null, trade: t.trade.trim(), freshDay: t.freshDay, wage: est.payMode === 'single' ? r.num(t.wage, 'work', f('wage'), { label: `hourly pay for ${name}`, optional: true }) : null });
+    if (mn && mx && mx.lt(mn)) { r.add('error', 'work', f('maxCrew'), `Maximum crew for ${name} is below its minimum.`); whole = false; return; }
+    if (!hours || !mn) whole = false;
+    else tasks.push({ id: t.id, desc: name, hours, full, min: mn.toNumber(), max: mx ? mx.toNumber() : null, trade: t.trade.trim(), freshDay: t.freshDay, wage: est.payMode === 'single' ? r.num(t.wage, 'work', f('wage'), { label: `hourly pay for ${name}`, optional: true }) : null });
   });
   if (!tasks.length) {
     if (!r.issues.some(i => i.section === 'work')) r.add('missing', 'work', est.tasks[0] ? `task.${est.tasks[0].id}.desc` : 'addTask', 'Add at least one task.');
     return { H: null, tasks, prod };
   }
-  return { H: sum(tasks.map(t => t.hours)), tasks, prod };
+  return { H: whole ? sum(tasks.map(t => t.hours)) : null, tasks, prod };
 }
 
 /* ---------- schedule ---------- */
@@ -182,20 +184,20 @@ function readCosts(est: Estimate, r: Reader, days: number | null): NonLabor | nu
     return total && { ...empty, quick: true, beforeContingency: total, total };
   }
   const lineTotals: Record<string, Num> = {};
-  let materials = ZERO, perDay = ZERO, needDays = false;
+  let materials = ZERO, perDay = ZERO, needDays = false, whole = true; // as with work: no total while a line is unfinished
   est.materials.forEach((m, i) => {
     if (!m.desc.trim() && !m.qty.trim() && !m.price.trim()) return;
     const name = m.desc.trim() || `material ${i + 1}`, f = (k: string) => `mat.${m.id}.${k}`;
     const q = r.num(m.qty, 'costs', f('qty'), { label: `the quantity for ${name}` });
     const p = r.num(m.price, 'costs', f('price'), { label: `the unit price for ${name}` });
     const w = r.pct(m.waste, 'costs', f('waste'), { label: `waste for ${name}`, def: 0, max: 1000 });
-    if (q && p && w) { lineTotals[m.id] = materialCost(q, p, w); materials = materials.plus(lineTotals[m.id]); }
+    if (q && p && w) { lineTotals[m.id] = materialCost(q, p, w); materials = materials.plus(lineTotals[m.id]); } else whole = false;
   });
   const kinds: NonLabor['kinds'] = {};
   est.costs.forEach((c, i) => {
     if (!c.desc.trim() && !c.amount.trim()) return;
     const a = r.num(c.amount, 'costs', `cost.${c.id}.amount`, { label: `the amount for ${c.desc.trim() || `cost ${i + 1}`}` });
-    if (!a) return;
+    if (!a) { whole = false; return; }
     let t = a;
     if (c.basis === 'daily') {
       if (days === null) { needDays = needDays || a.gt(0); return; }
@@ -206,7 +208,7 @@ function readCosts(est: Estimate, r: Reader, days: number | null): NonLabor | nu
   const before = sum([materials, ...Object.values(kinds)]);
   const isPct = est.contingencyMode === 'percent';
   const c = r.num(est.contingency, 'costs', 'contingency', { label: 'contingency', def: 0, max: isPct ? 1000 : undefined });
-  if (!c || needDays) return null;
+  if (!c || needDays || !whole) return null;
   const contingency = isPct ? before.times(c).div(100) : c;
   return { quick: false, materials, kinds, perDay, beforeContingency: before, contingency, total: before.plus(contingency), lineTotals };
 }
@@ -225,9 +227,9 @@ export interface JobCost {
 
 export function jobCost(est: Estimate): JobCost {
   const r = new Reader();
-  const daysNum = r.num(est.job.days, 'job', 'days', { label: 'working days available', gt0: true, int: true, max: 10000 });
-  const perDay = r.num(est.job.hoursPerDay, 'job', 'hoursPerDay', { label: 'hours per shift', gt0: true, max: 24 });
   const { H, tasks, prod } = readWork(est, r);
+  const daysNum = r.num(est.job.days, 'job', 'days', { label: 'working days available', gt0: true, int: true, max: 10000, optional: est.briefDeadline === 'assumed' && !H }); // worked out by itself once the hours are in
+  const perDay = r.num(est.job.hoursPerDay, 'job', 'hoursPerDay', { label: 'hours per shift', gt0: true, max: 24 });
   const daysAvailable = daysNum?.toNumber() ?? null;
   const seq = est.workMode === 'detailed' && est.sequence === 'sequential';
   const trades = [...new Set(tasks.filter(t => t.trade).map(t => t.trade))];
