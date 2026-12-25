@@ -67,7 +67,7 @@ const ok = (n, c, got) => { if (!c) bad++; console.log(c ? 'ok  ' : 'FAIL', n, c
       await shot('1');
       for (const s of ['work', 'costs', 'pay']) { if ((await p.getAttribute(`#head-${s}`, 'aria-expanded')) === 'false') await p.click(`#head-${s}`); }
       await p.getByText('Mixed crew', { exact: true }).click(); await p.waitForTimeout(50);
-      const over = await p.evaluate(() => { const w = document.documentElement.clientWidth; return [document.documentElement.scrollWidth - w, ...[...document.querySelectorAll('main *,.band *,.top *')].filter(e => !e.closest('.sr,.scroll') && !e.matches('.sr,datalist *') && e.getBoundingClientRect().right > w + 1).slice(0, 5).map(e => e.tagName + '.' + e.className)]; });
+      const over = await p.evaluate(() => { const w = document.documentElement.clientWidth; return [document.documentElement.scrollWidth - w, ...[...document.querySelectorAll('main *,.band *,.top *')].filter(e => !e.closest('.sr,.scroll,.tabs') && !e.matches('.sr,datalist *') && e.getBoundingClientRect().right > w + 1).slice(0, 5).map(e => e.tagName + '.' + e.className)]; });
       ok(`${n}: nothing wider than the screen`, over[0] <= 0 && over.length === 1, over);
       ok(`${n}: header fits`, await p.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('.top h1')); return r.getBoundingClientRect().right <= document.querySelector('#open-library').getBoundingClientRect().left; }));
       const small = await p.evaluate(() => [...document.querySelectorAll('main button,main input:not([type=radio]):not([type=checkbox]),main select,main summary,.dock button')].filter(e => e.offsetParent && e.getBoundingClientRect().height < 40).map(e => e.id || e.textContent));

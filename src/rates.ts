@@ -21,7 +21,7 @@ export function rateItems(e: Estimate): RateItem[] {
     add('wage', 'crew', work ? `Construction worker on a crew doing: ${work}` : 'General construction worker', 'hour', e.single.wage, e.single);
   }
   if (e.costMode === 'detailed') {
-    e.materials.forEach(m => add('material', m.id, m.desc, m.unit || 'each', m.price, m));
+    e.materials.forEach(m => { if (m.unit !== 'lot') add('material', m.id, m.desc, m.unit || 'each', m.price, m); }); // a lump sum has no going rate
     e.costs.forEach(c => { if (c.basis === 'daily' && (c.kind === 'rental' || c.kind === 'equipment')) add('rental', c.id, c.desc, 'day', c.amount, c); });
   }
   return out;

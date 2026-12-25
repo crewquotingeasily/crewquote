@@ -56,7 +56,7 @@ class Reader {
 
 /* ---------- work ---------- */
 
-export interface WorkTask { id: string; desc: string; hours: Num; full: Num | null; min: number; max: number | null; trade: string; freshDay: boolean }
+export interface WorkTask { id: string; desc: string; hours: Num; full: Num | null; min: number; max: number | null; trade: string; freshDay: boolean; wage?: Num | null }
 const tradeKey = (s: string) => s.trim().toLowerCase();
 const taskBlank = (t: Task) => !t.desc.trim() && !t.qty.trim() && !t.rate.trim() && !t.hours.trim();
 
@@ -87,7 +87,7 @@ function readWork(est: Estimate, r: Reader): { H: Num | null; tasks: WorkTask[];
     const mn = r.num(t.minCrew, 'work', f('minCrew'), { label: 'minimum crew', def: 1, min: 1, int: true, max: 10000 });
     const mx = r.num(t.maxCrew, 'work', f('maxCrew'), { label: 'maximum crew', optional: true, min: 1, int: true, max: 10000 });
     if (mn && mx && mx.lt(mn)) { r.add('error', 'work', f('maxCrew'), `Maximum crew for ${name} is below its minimum.`); return; }
-    if (hours && mn) tasks.push({ id: t.id, desc: name, hours, full, min: mn.toNumber(), max: mx ? mx.toNumber() : null, trade: t.trade.trim(), freshDay: t.freshDay });
+    if (hours && mn) tasks.push({ id: t.id, desc: name, hours, full, min: mn.toNumber(), max: mx ? mx.toNumber() : null, trade: t.trade.trim(), freshDay: t.freshDay, wage: est.payMode === 'single' ? r.num(t.wage, 'work', f('wage'), { label: `hourly pay for ${name}`, optional: true }) : null });
   });
   if (!tasks.length) {
     if (!r.issues.some(i => i.section === 'work')) r.add('missing', 'work', est.tasks[0] ? `task.${est.tasks[0].id}.desc` : 'addTask', 'Add at least one task.');
@@ -219,6 +219,8 @@ export interface JobCost {
   onTime: boolean | null; uncovered: Num; planOk: boolean; conservative: boolean; belowMin: boolean; missingTrades: string[];
   paidHours: Num | null; lines: LaborLine[]; base: Num | null; premium: Num | null; extras: Num | null; ownerLabor: Num; labor: Num | null;
   nonlabor: NonLabor | null; cost: Num | null;
+  /** The crew wage is an average, because some tasks have their own pay. */
+  averageWage: boolean;
 }
 
 export function jobCost(est: Estimate): JobCost {
@@ -232,7 +234,7 @@ export function jobCost(est: Estimate): JobCost {
   const out: JobCost = {
     issues: r.issues, H, tasks, productivity: prod, perDay, daysAvailable, suggestion: null, rough: null, workers: null, days: null, workDays: null, duration: null, lastDayHours: null,
     onTime: null, uncovered: ZERO, planOk: false, conservative: false, belowMin: false, missingTrades: [], paidHours: null, lines: [], base: null, premium: null, extras: null,
-    ownerLabor: ZERO, labor: null, nonlabor: null, cost: null,
+    ownerLabor: ZERO, labor: null, nonlabor: null, cost: null, averageWage: false,
   };
   let payOk = true;
 
@@ -245,7 +247,11 @@ export function jobCost(est: Estimate): JobCost {
     const crewBad = r.issues.some(i => i.field === 'crew');
     const n = chosen?.toNumber() ?? (crewBad ? null : out.suggestion?.workers ?? null);
     out.workers = n;
-    const wage = r.num(s.wage, 'pay', 'wage', { label: 'the hourly wage' });
+    const common = r.num(s.wage, 'pay', 'wage', { label: 'the hourly wage', optional: tasks.length > 0 && tasks.every(t => t.wage) });
+    // Different pay for different work: the crew line uses the average, weighted by hours, so the total is the same.
+    const mixed = tasks.some(t => t.wage), known = tasks.every(t => t.wage || common);
+    const wage = !mixed ? common : H && known ? sum(tasks.map(t => t.hours.times((t.wage ?? common)!))).div(H) : null;
+    out.averageWage = mixed && !!wage;
     const burden = r.pct(s.burden, 'pay', 'burden', { label: 'employer burden (0 if none)', max: 1000 });
     const fixed = r.num(s.fixed, 'pay', 'fixed', { label: 'fixed employer costs', def: 0 });
     const minRate = r.num(s.minRate, 'pay', 'minRate', { label: 'minimum allowable rate', optional: true });

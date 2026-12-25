@@ -55,7 +55,7 @@ export function JobSection({ e, r, edit }: P) {
       <Field f="client" label="Client" text v={e.job.client} on={client => job({ client })} />
       <Field f="address" label="Job address" text v={e.job.address} on={address => job({ address })} cls="full" />
       <Field f="scope" label="Scope of work (the customer sees this)" area v={e.job.scope} on={scope => job({ scope })} cls="full" />
-      <Field f="days" label="Working days available" v={e.job.days} on={days => job({ days })} />
+      <Field f="days" label="Working days available" v={e.job.days} on={days => edit(x => ({ ...x, job: { ...x.job, days }, briefDeadline: x.briefDeadline === 'assumed' ? 'stated' : x.briefDeadline }))} />
       <Field f="hoursPerDay" label="Hours per shift" v={e.job.hoursPerDay} on={hoursPerDay => job({ hoursPerDay })} />
     </div>
     <div className="paths">
@@ -104,10 +104,11 @@ export function WorkSection({ e, r, edit }: P) {
                 </> : <Field f={f('hours')} label="Worker-hours" v={t.hours} on={hours => set({ hours })} cls="w2" />}
                 <p className="line w2"><span>Worker-hours</span><b>{fmtHours(w?.hours)}</b></p>
               </div>
-              <details><summary>Crew limits{(t.minCrew || t.maxCrew || t.trade) && `: ${[t.minCrew && `at least ${t.minCrew}`, t.maxCrew && `at most ${t.maxCrew}`, t.trade].filter(Boolean).join(', ')}`}</summary>
+              <details><summary>Crew limits and pay{(t.minCrew || t.maxCrew || t.trade || t.wage) && `: ${[t.minCrew && `at least ${t.minCrew}`, t.maxCrew && `at most ${t.maxCrew}`, t.trade, t.wage && e.payMode === 'single' && `$${t.wage.replace('$', '')}/hour`].filter(Boolean).join(', ')}`}</summary>
                 <div className="grid">
                   <Field f={f('minCrew')} label="Minimum crew" v={t.minCrew} on={minCrew => set({ minCrew })} />
                   <Field f={f('maxCrew')} label="Maximum crew" v={t.maxCrew} on={maxCrew => set({ maxCrew })} hint="The most people who can work on it at once." />
+                  {e.payMode === 'single' && <Field f={f('wage')} label="Hourly pay, if different" pre="$" v={t.wage} on={wage => set({ wage })} ph={e.single.wage} />}
                   <Field f={f('trade')} label="Required trade" text list="trades" v={t.trade} on={trade => set({ trade })} ph="Anyone" hint="Match a role name in your mixed crew." />
                 </div>
                 {e.sequence === 'sequential' && <Check id={f('fresh')} label="Has to start on a fresh day" v={t.freshDay} on={freshDay => set({ freshDay })} />}

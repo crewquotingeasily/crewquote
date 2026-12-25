@@ -10,7 +10,8 @@ import { checkKey } from './api';
 import { checkGemini } from './gemini';
 import type { Ai } from './keys';
 import { askAi, askSearch, canConnect, canPrint, canSaveFiles, connect, connected, disconnect, drafter, fileName, framed, saveFile } from './platform';
-import { STARTERS, applyDraft, describeError, describePrompt, readDraft, type Draft } from './describe';
+import { STARTERS, applyDraft, describeError, describePrompt, readDraft } from './describe';
+import { Picker } from './picker';
 import { DAY, MAX_ITEMS, applyRates, change, extractJson, isStale, pickItems, rateItems, ratesPrompt, readRates } from './rates';
 import { Check, Dialog, Field, Goto, Switch } from './ui';
 import type { Edit } from './sections';
@@ -18,12 +19,14 @@ import type { Edit } from './sections';
 const ceilingText = (r: Result) => r.ceiling?.ok ? `${money(r.ceiling.rate, true)}/hour` : r.ceiling ? (r.ceiling.reason === 'none' ? 'No paid hours to solve' : 'Not possible') : '—';
 const who = (e: Estimate, r: Result) => e.payMode === 'single' ? 'base pay per worker' : `base pay, ${r.solve?.name ?? 'role'}, others fixed`;
 
+export type StartNew = (f: (blank: Estimate) => Estimate, stay?: boolean) => void;
 /** Plain words in; tasks, worker-hours, a crew and materials out. Mounted per estimate, so leaving one cancels its request. */
-export function Describe({ e, r, edit, startNew, ready, live }: { e: Estimate; r: Result; edit: Edit; startNew: (d: Draft, brief: string, area: string) => void; ready: boolean; live: () => Estimate }) {
+export function Describe({ e, r, edit, startNew, past, ready, live }: { e: Estimate; r: Result; edit: Edit; startNew: StartNew; past: () => Estimate[]; ready: boolean; live: () => Estimate }) {
   const [text, setText] = useState(e.isSample ? '' : e.brief), [area, setArea] = useState(e.job.area), [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const [can, setCan] = useState(framed || connected('gemini')), [search, setSearch] = useState(framed || connected('claude')), [joined, setJoined] = useState(false), [ask, setAsk] = useState<string[] | null>(null);
   const ctl = useRef<AbortController | null>(null), box = useRef<HTMLTextAreaElement>(null), go = useContext(Goto);
-  useEffect(() => { askAi().then(s => setCan(!!s)); return () => ctl.current?.abort(); }, []);
+  const [noAi, setNoAi] = useState(!can || (!e.isSample && e.tasks.some(t => t.job)));
+  useEffect(() => { askAi().then(s => { setCan(!!s); if (!s) setNoAi(true); }); return () => ctl.current?.abort(); }, []);
   const type = (v: string) => { setText(v); if (!e.isSample) edit(x => ({ ...x, brief: v })); };
   const place = (v: string) => { setArea(v); if (!e.isSample) edit(x => ({ ...x, job: { ...x.job, area: v } })); };
   const run = async () => {
@@ -36,23 +39,22 @@ export function Describe({ e, r, edit, startNew, ready, live }: { e: Estimate; r
       if (c.signal.aborted) return;
       if (!d) { setErr(describeError('invalid_json', false)); return; }
       if (!d.tasks.length) { setAsk(d.questions); setErr("There isn't enough here to work out hours yet. Add what you know and try again."); return; }
-      if (e.isSample) startNew(d, text, area);
+      if (e.isSample) startNew(b => ({ ...applyDraft({ ...b, job: { ...b.job, area } }, d, text), briefAt: Date.now() }));
       else { if (!area.trim()) setArea(d.area); edit(x => ({ ...applyDraft(x, d, text), briefAt: Date.now() }), 'Tasks and materials updated from your description.'); }
     } catch (x) {
       const f = x as { code?: string; reason?: string; detail?: string; ai?: string };
-      if (f?.code !== 'cancelled') setErr(describeError(f?.code, f?.reason === 'usage_limit', f?.detail, f?.ai));
+      if (f?.code !== 'cancelled') { setErr(describeError(f?.code, f?.reason === 'usage_limit', f?.detail, f?.ai)); setNoAi(true); }
     } finally { if (ctl.current === c) setBusy(false); }
   };
   const lines = (s: string) => s.split('\n').filter(Boolean);
-  const done = !e.isSample && e.briefDeadline !== '' && e.workMode === 'detailed' && !!r.H;
+  const done = !e.isSample && e.briefDeadline !== '' && (e.briefAt > 0 || !e.tasks.some(t => t.job)) && e.tasks.some(t => !t.job && t.desc.trim()) && e.workMode === 'detailed' && !!r.H;
   const questions = ask ?? (done ? lines(e.briefQuestions) : []), others = r.options.filter(o => !o.current && o.days && !o.note);
   // Focus during the tap itself (phones only open the keyboard then); place the cursor once the new text is in.
   const cursor = useRef<number | null>(null);
   useLayoutEffect(() => { if (cursor.current !== null) box.current?.setSelectionRange(cursor.current, cursor.current); cursor.current = null; }, [text]);
   const put = (v: string, at = v.length) => { cursor.current = at; box.current?.focus(); type(v); };
   const answer = (q: string) => put(`${text.trim()}\n${q} `);
-  const away = canConnect ? <><p>Say what the job is, and get the tasks, hours, crew and materials. Or skip this and add your tasks below.</p><Connect ai="gemini" onDone={() => setCan(true)} /></> : <p className="hint">Open CrewQuote in Claude to describe a job in your own words, get the hours and crew worked out, and look up current rates. Here, add your tasks below.</p>;
-  if (!can && !done && !canConnect) return away;
+  const away = canConnect ? <><p>Say what the job is, and get the tasks, hours, crew and materials. Or pick the jobs yourself below, with no AI.</p><Connect ai="gemini" onDone={() => setCan(true)} /></> : <p className="hint">Open CrewQuote in Claude to describe a job in your own words, get the hours and crew worked out, and look up current rates. Here, pick the jobs below.</p>;
   return <section className="describe" aria-labelledby="describe-h">
     <h2 id="describe-h">Describe the job</h2>
     {can && <>
@@ -68,6 +70,7 @@ export function Describe({ e, r, edit, startNew, ready, live }: { e: Estimate; r
     </>}
     {!can && away}
     {err && <p className="alert" role="alert">{err}</p>}
+    <details className="no-ai" id="no-ai" open={noAi} onToggle={x => setNoAi(x.currentTarget.open)}><summary>Pick the jobs yourself (no AI, no limit)</summary><Picker e={e} r={r} edit={edit} startNew={startNew} past={past} busy={busy} /></details>
     {done && !busy && <div className="found">
       <p className="big">About {fmtHours(r.H!.toDecimalPlaces(r.H!.lt(20) ? 1 : 0))} worker-hours{r.workers && r.days ? `: ${plural(r.workers, 'worker')} for ${plural(r.days, 'day')}` : ''}</p>
       {others.length > 0 && <p>{others.map(o => `${plural(o.workers, 'worker')}: ${plural(o.days!, 'day')}`).join('. ')}.</p>}

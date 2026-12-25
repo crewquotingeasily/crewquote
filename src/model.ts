@@ -14,6 +14,8 @@ export interface Task {
   id: string; desc: string; method: TaskMethod;
   qty: Raw; unit: string; rate: Raw; hours: Raw;
   minCrew: Raw; maxCrew: Raw; trade: string; freshDay: boolean;
+  /** Which job in the built-in list this came from, if any, and pay for this work when it differs from the crew wage. */
+  job: string; wage: Raw;
 }
 export interface Material extends Market { drafted: boolean; id: string; desc: string; qty: Raw; unit: string; price: Raw; waste: Raw }
 export interface CostLine extends Market { drafted: boolean; id: string; kind: CostKind; desc: string; basis: Basis; amount: Raw }
@@ -63,7 +65,7 @@ export function localDate(d = new Date()): string {
 
 export const newTask = (p: Partial<Task> = {}): Task => ({
   id: uid(), desc: '', method: 'rate', qty: '', unit: 'sq ft', rate: '', hours: '',
-  minCrew: '', maxCrew: '', trade: '', freshDay: false, ...p,
+  minCrew: '', maxCrew: '', trade: '', freshDay: false, job: '', wage: '', ...p,
 });
 export const newMaterial = (p: Partial<Material> = {}): Material =>
   ({ id: uid(), desc: '', qty: '', unit: 'each', price: '', waste: '', drafted: false, ...NO_MARKET, ...p });

@@ -5,7 +5,6 @@ import './style.css';
 import { blankEstimate, localDate, sampleEstimate, uid, type Company, type Estimate } from './model';
 import { evaluate, fmtHours, money, plural, type Issue, type Section } from './engine';
 import { Library, browserStore, cleanEstimate, type SaveResult } from './storage';
-import { applyDraft } from './describe';
 import { readiness } from './readiness';
 import { customerQuote } from './customer';
 import { Goto, Issues } from './ui';
@@ -47,7 +46,7 @@ function App({ lib, boot }: { lib: Library; boot: Boot }) {
     setEst(x => ({ ...f(x), updatedAt: Date.now() }));
     if (undo) setToast({ msg: undo, undo: () => { live.current.dirty = true; setEst(x => x.id === before.id ? { ...before, updatedAt: Date.now() } : x); } });
   }, []);
-  const show = (e: Estimate, save = true) => { flush(); if (save) { setSaved(lib.save(e)); lib.open(e.id); } else setSaved(null); setEst(e); setView(null); setSheet(false); setOpen(o => ({ ...o, job: true })); window.scrollTo(0, 0); };
+  const show = (e: Estimate, save = true, stay = false) => { flush(); if (save) { setSaved(lib.save(e)); lib.open(e.id); } else setSaved(null); setEst(e); setView(null); setSheet(false); setOpen(o => ({ ...o, job: true })); if (!stay) window.scrollTo(0, 0); };
   ConfirmCtx.set = (k, print) => edit(e => { const c = { ...e.confirmed }; if (print === null) delete c[k]; else c[k] = print; return { ...e, confirmed: c }; });
 
   const r = useMemo(() => evaluate(est), [est]);
@@ -111,7 +110,7 @@ function App({ lib, boot }: { lib: Library; boot: Boot }) {
       <button className="btn ghost" id="open-library" onClick={() => { flush(); setView('library'); }}>Estimates</button>
       <button className="btn go" id="new-estimate" onClick={newEstimate}>New estimate</button>
     </div></header>
-    <div className="band"><div className="in"><Describe key={est.id} e={est} r={r} edit={edit} ready={ready.ready} live={() => live.current.est} startNew={(d, brief, area) => { const b = blankEstimate(lib.nextNumber()); show({ ...applyDraft({ ...b, job: { ...b.job, area } }, d, brief), briefAt: Date.now() }); }} /><Board e={est} r={r} edit={edit} /></div></div>
+    <div className="band"><div className="in"><Describe key={est.id} e={est} r={r} edit={edit} ready={ready.ready} live={() => live.current.est} past={() => lib.list()} startNew={(f, stay) => show(f(blankEstimate(lib.nextNumber())), true, stay)} /><Board e={est} r={r} edit={edit} /></div></div>
     <main className="in">
       <div className="left">
         {saved && saved !== 'pending' && !saved.ok && <p className="alert" role="alert">Not saved. {saved.reason} Your work stays on screen until you close this page, so copy a backup from Estimates.</p>}
