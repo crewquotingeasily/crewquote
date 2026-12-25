@@ -1,6 +1,10 @@
 import { useContext, type ReactNode } from 'react';
 import { COST_KINDS, UNITS, newCost, newMaterial, newRole, newTask, type Estimate, type Role } from './model';
 import { fmtHours, money, percent, plural, solveChoices, type Issue, type Result, type Section as Sec } from './engine';
+import { NO_MARKET, type Market } from './model';
+import { D } from './engine';
+import { siteName } from './rates';
+import { showDate } from './customer';
 import { Check, Field, Goto, Select, Switch } from './ui';
 
 export type Edit = (f: (e: Estimate) => Estimate, undo?: string) => void;
@@ -17,6 +21,18 @@ function useRows(edit: Edit) {
   };
   const del = (k: ListKey, id: string, what: string) => edit(e => ({ ...e, [k]: (e[k] as { id: string }[]).filter(x => x.id !== id) }), `Removed ${what}.`);
   return { set, add, del };
+}
+
+const usd = (s: string) => money(D(s), true);
+/** The going rate beside a price: its range, its source and when it was checked. */
+export function MarketNote({ m, value, unit, id, use }: { m: Market; value: string; unit: string; id: string; use: (v: string) => void }) {
+  if (!m.mkt) return null;
+  const on = value.trim() === m.mkt, d = new Date(m.mktAt), site = siteName(m.mktSrc);
+  const day = showDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+  return <div className="mkt full">
+    <span><b>{on ? 'Follows the going rate' : `Going rate ${usd(m.mkt)} per ${unit}`}</b>{m.mktLow && `, range ${usd(m.mktLow)} to ${usd(m.mktHigh)}`}. {site ? <a href={m.mktSrc} target="_blank" rel="noreferrer noopener">{site}</a> : 'No source given'}{m.mktAsOf && ` (${m.mktAsOf})`}, checked {day}.{!m.mktOk && <em className="warn"> Source not confirmed.</em>}</span>
+    {!on && <button className="btn small" id={`mkt-${id}`} onClick={() => use(m.mkt)}>Use {usd(m.mkt)}</button>}
+  </div>;
 }
 
 export function SectionBox({ id, title, total, open, toggle, issues, children }: { id: Sec; title: string; total: string; open: boolean; toggle: () => void; issues: Issue[]; children: ReactNode }) {
@@ -163,13 +179,14 @@ export function CostSection({ e, r, edit }: P) {
       const set = (p: Partial<typeof m>) => rows.set('materials', m.id, p), f = (k: string) => `mat.${m.id}.${k}`;
       return (
         <div className="card row" key={m.id}><div className="grid g6">
-          <Field f={f('desc')} label={`Material ${i + 1}`} text v={m.desc} on={desc => set({ desc })} cls="w2" />
+          <Field f={f('desc')} label={`Material ${i + 1}`} text v={m.desc} on={desc => set({ desc, ...NO_MARKET })} cls="w2" />
           <Field f={f('qty')} label="Quantity" v={m.qty} on={qty => set({ qty })} />
-          <Field f={f('unit')} label="Unit" text list="units" v={m.unit} on={unit => set({ unit })} />
+          <Field f={f('unit')} label="Unit" text list="units" v={m.unit} on={unit => set({ unit, ...NO_MARKET })} />
           <Field f={f('price')} label="Unit price" pre="$" v={m.price} on={price => set({ price })} />
           <Field f={f('waste')} label="Waste" post="%" ph="0" v={m.waste} on={waste => set({ waste })} />
           <p className="line w2"><span>Subtotal</span><b>{money(n?.lineTotals[m.id], true)}</b></p>
           <button className="btn small" id={`del-${m.id}`} onClick={() => rows.del('materials', m.id, m.desc || `material ${i + 1}`)}>Remove</button>
+          <MarketNote m={m} value={m.price} unit={m.unit || 'each'} id={m.id} use={price => set({ price })} />
         </div></div>
       );
     })}
@@ -181,11 +198,12 @@ export function CostSection({ e, r, edit }: P) {
       return (
         <div className="card row" key={c.id}><div className="grid g6">
           <Select id={f('kind')} label="Type" v={c.kind} on={kind => set({ kind })} options={COST_KINDS} cls="w2" />
-          <Field f={f('desc')} label={`Cost ${i + 1}`} text v={c.desc} on={desc => set({ desc })} cls="w2" />
-          <Select id={f('basis')} label="Charged" v={c.basis} on={basis => set({ basis })} options={[['flat', 'Flat'], ['daily', 'Per day']]} />
+          <Field f={f('desc')} label={`Cost ${i + 1}`} text v={c.desc} on={desc => set({ desc, ...NO_MARKET })} cls="w2" />
+          <Select id={f('basis')} label="Charged" v={c.basis} on={basis => set({ basis, ...NO_MARKET })} options={[['flat', 'Flat'], ['daily', 'Per day']]} />
           <Field f={f('amount')} label={c.basis === 'daily' ? 'Per day' : 'Amount'} pre="$" v={c.amount} on={amount => set({ amount })} />
           <p className="line w2"><span>{c.basis === 'daily' && r.days ? `Subtotal, ${plural(r.days, 'day')}` : 'Subtotal'}</span><b>{money(n?.lineTotals[c.id], true)}</b></p>
           <button className="btn small" id={`del-${c.id}`} onClick={() => rows.del('costs', c.id, c.desc || `cost ${i + 1}`)}>Remove</button>
+          <MarketNote m={c} value={c.amount} unit="day" id={c.id} use={amount => set({ amount })} />
         </div></div>
       );
     })}
@@ -209,7 +227,7 @@ function RoleCard({ x, i, r, edit }: { x: Role; i: number; r: Result; edit: Edit
   const l = r.lines.find(y => y.id === x.id);
   return (
     <div className="card"><div className="grid g6">
-      <Field f={f('name')} label={`Role ${i + 1}`} text v={x.name} on={name => set({ name })} cls="w2" />
+      <Field f={f('name')} label={`Role ${i + 1}`} text v={x.name} on={name => set({ name, ...NO_MARKET })} cls="w2" />
       <Field f={f('count')} label="People" v={x.count} on={count => set({ count })} />
       <Field f={f('wage')} label="Hourly wage" pre="$" v={x.wage} on={wage => set({ wage })} />
       <Field f={f('regHours')} label="Regular hours each" v={x.regHours} on={regHours => set({ regHours })} />
@@ -217,6 +235,7 @@ function RoleCard({ x, i, r, edit }: { x: Role; i: number; r: Result; edit: Edit
       {x.otHours.trim() && <Field f={f('otMult')} label="Overtime multiplier" post="×" v={x.otMult} on={otMult => set({ otMult })} />}
       <Field f={f('burden')} label="Burden" post="%" v={x.burden} on={burden => set({ burden })} />
       <p className="line w2"><span>Cost of this role</span><b>{money(l?.total, true)}</b></p>
+      <MarketNote m={x} value={x.wage} unit="hour" id={x.id} use={wage => set({ wage })} />
     </div>
       <details><summary>Fixed costs, minimum rate, owner</summary>
         <div className="grid">
@@ -240,6 +259,7 @@ export function PaySection({ e, r, edit }: P) {
       <div className="grid">
         <Field f="wage" label="Hourly wage" pre="$" v={s.wage} on={wage => single({ wage })} />
         <Field f="burden" label="Employer burden" post="%" v={s.burden} on={burden => single({ burden })} hint="Extra employer expenses on top of wages, such as payroll taxes, insurance and benefits." />
+        <MarketNote m={s} value={s.wage} unit="hour" id="crew" use={wage => single({ wage })} />
       </div>
       <details><summary>Overtime, fixed costs, minimum rate, owner</summary>
         <div className="grid">

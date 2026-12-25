@@ -1,17 +1,137 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Company, Estimate } from './model';
-import { evaluate, fmtHours, money, percent, plural, type Num, type Result } from './engine';
+import { D, evaluate, fmtHours, money, percent, plural, type Num, type Result } from './engine';
 import { mathSteps, summary } from './explain';
 import type { Readiness } from './readiness';
 import { exportJson, parseBackup, type Library } from './storage';
 import { customerQuote, type CustomerQuote } from './customer';
 import { hasUnsupported, quotePdf } from './pdf';
-import { canPrint, canSaveFiles, fileName, saveFile } from './platform';
+import { askClaude, canPrint, canSaveFiles, fileName, framed, saveFile } from './platform';
+import { STARTERS, applyDraft, describeError, describePrompt, readDraft, type Draft } from './describe';
+import { DAY, MAX_ITEMS, applyRates, change, extractJson, isStale, pickItems, rateItems, ratesPrompt, readRates } from './rates';
 import { Check, Dialog, Field, Goto, Switch } from './ui';
 import type { Edit } from './sections';
 
 const ceilingText = (r: Result) => r.ceiling?.ok ? `${money(r.ceiling.rate, true)}/hour` : r.ceiling ? (r.ceiling.reason === 'none' ? 'No paid hours to solve' : 'Not possible') : '—';
 const who = (e: Estimate, r: Result) => e.payMode === 'single' ? 'base pay per worker' : `base pay, ${r.solve?.name ?? 'role'}, others fixed`;
+
+/** Plain words in; tasks, worker-hours, a crew and materials out. Mounted per estimate, so leaving one cancels its request. */
+export function Describe({ e, r, edit, startNew, ready, live }: { e: Estimate; r: Result; edit: Edit; startNew: (d: Draft, brief: string, area: string) => void; ready: boolean; live: () => Estimate }) {
+  const [text, setText] = useState(e.isSample ? '' : e.brief), [area, setArea] = useState(e.job.area), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const [can, setCan] = useState(framed), [ask, setAsk] = useState<string[] | null>(null);
+  const ctl = useRef<AbortController | null>(null), box = useRef<HTMLTextAreaElement>(null), go = useContext(Goto);
+  useEffect(() => { askClaude.then(s => setCan(!!s)); return () => ctl.current?.abort(); }, []);
+  const type = (v: string) => { setText(v); if (!e.isSample) edit(x => ({ ...x, brief: v })); };
+  const place = (v: string) => { setArea(v); if (!e.isSample) edit(x => ({ ...x, job: { ...x.job, area: v } })); };
+  const run = async () => {
+    const c = new AbortController(); ctl.current = c;
+    setBusy(true); setErr(''); setAsk(null);
+    try {
+      const s = await askClaude;
+      if (!s) { setCan(false); return; }
+      const d = readDraft(await s.json(describePrompt(text, e.isSample ? '8' : e.job.hoursPerDay), { signal: c.signal }));
+      if (c.signal.aborted) return;
+      if (!d) { setErr(describeError('invalid_json', false)); return; }
+      if (!d.tasks.length) { setAsk(d.questions); setErr("There isn't enough here to work out hours yet. Add what you know and try again."); return; }
+      if (e.isSample) startNew(d, text, area);
+      else { if (!area.trim()) setArea(d.area); edit(x => ({ ...applyDraft(x, d, text), briefAt: Date.now() }), 'Tasks and materials updated from your description.'); }
+    } catch (x) {
+      const f = x as { code?: string; reason?: string };
+      if (f?.code !== 'cancelled') setErr(describeError(f?.code, f?.reason === 'usage_limit'));
+    } finally { if (ctl.current === c) setBusy(false); }
+  };
+  const lines = (s: string) => s.split('\n').filter(Boolean);
+  const done = !e.isSample && e.briefDeadline !== '' && e.workMode === 'detailed' && !!r.H;
+  const questions = ask ?? (done ? lines(e.briefQuestions) : []), others = r.options.filter(o => !o.current && o.days && !o.note);
+  // Focus during the tap itself (phones only open the keyboard then); place the cursor once the new text is in.
+  const cursor = useRef<number | null>(null);
+  useLayoutEffect(() => { if (cursor.current !== null) box.current?.setSelectionRange(cursor.current, cursor.current); cursor.current = null; }, [text]);
+  const put = (v: string, at = v.length) => { cursor.current = at; box.current?.focus(); type(v); };
+  const answer = (q: string) => put(`${text.trim()}\n${q} `);
+  const away = <p className="hint">Open CrewQuote in Claude to describe a job in your own words, get the hours and crew worked out, and look up current rates. Here, add your tasks below.</p>;
+  if (!can && !done) return away;
+  return <section className="describe" aria-labelledby="describe-h">
+    <h2 id="describe-h">Describe the job</h2>
+    {can && <>
+      {!text.trim() && <div className="acts">{STARTERS.map(([l, s], i) => <button key={l} className="btn small" id={`starter-${i}`} onClick={() => put(s, s.indexOf('\n'))}>{l}</button>)}</div>}
+      <textarea id="f-brief" ref={box} rows={text.includes('\n') ? 6 : 3} aria-labelledby="describe-h" value={text} disabled={busy} onChange={x => type(x.target.value)}
+        placeholder="Tear off one layer and reshingle a 2,400 sq ft roof, 6/12 pitch, two stories. Needs to be done in 4 days." />
+      <Field f="area" label="City and state, for local rates" text v={area} on={place} ph="City, state or ZIP" cls="area" />
+      <div className="acts">
+        <button className="btn go" id="describe-go" disabled={busy || text.trim().length < 8} onClick={run}>{busy ? 'Working it out…' : done ? 'Work it out again' : 'Work out crew and hours'}</button>
+        {busy && <button className="btn" id="describe-stop" onClick={() => { ctl.current?.abort(); setBusy(false); }}>Stop</button>}
+        <p className="hint" role="status">{busy ? 'Claude is breaking the job into tasks. This can take a minute.' : `Sizes, condition and deadline help most. This text goes to Claude, so leave out customer names${e.isSample ? '. It opens a new estimate.' : '.'}`}</p>
+      </div>
+    </>}
+    {!can && away}
+    {err && <p className="alert" role="alert">{err}</p>}
+    {done && !busy && <div className="found">
+      <p className="big">About {fmtHours(r.H!.toDecimalPlaces(r.H!.lt(20) ? 1 : 0))} worker-hours{r.workers && r.days ? `: ${plural(r.workers, 'worker')} for ${plural(r.days, 'day')}` : ''}</p>
+      {others.length > 0 && <p>{others.map(o => `${plural(o.workers, 'worker')}: ${plural(o.days!, 'day')}`).join('. ')}.</p>}
+      {e.briefWait && <p>Allow about {plural(Number(e.briefWait), 'more day')} for curing or drying. Those days aren't in the count above.</p>}
+      {e.briefDeadline === 'assumed' && <p>You didn't give a deadline, so this plans around {plural(r.daysAvailable ?? 0, 'day')} with a common crew size. Change the working days to fit yours.</p>}
+      <ul className="tasks">{r.tasks.map(t => <li key={t.id}><span>{t.desc}{t.trade && ` (${t.trade})`}</span><b>{fmtHours(t.hours.toDecimalPlaces(1))} h</b></li>)}</ul>
+      {e.briefNotes && <details open><summary>What Claude assumed</summary><ul className="dots">{lines(e.briefNotes).map((n, i) => <li key={i}>{n}</li>)}</ul></details>}
+      <p className="hint">These are Claude's estimates, not your crew's records. <button className="link" id="check-tasks" onClick={() => go('productivity')}>Check the tasks and pace</button></p>
+    </div>}
+    {questions.length > 0 && !busy && <div className="found"><p><b>Answering these would sharpen it</b></p>{questions.map((q, i) => can ? <button key={i} className="btn small ask" id={`ask-${i}`} onClick={() => answer(q)}>{q}</button> : <p key={i}>{q}</p>)}</div>}
+    {can && !e.isSample && <Rates e={e} edit={edit} ready={ready} live={live} hold={busy} />}
+  </section>;
+}
+
+/** Looks up current rates: right after a job is described, when an estimate with old rates is opened, or on request. */
+function Rates({ e, edit, ready, live, hold }: { e: Estimate; edit: Edit; ready: boolean; live: () => Estimate; hold: boolean }) {
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(''), [done, setDone] = useState<Omit<ReturnType<typeof applyRates>, 'est'> | null>(null);
+  const ctl = useRef<AbortController | null>(null), go = useContext(Goto);
+  const items = rateItems(e), checked = items.filter(i => i.at), old = checked.length ? Math.min(...checked.map(i => i.at)) : 0, area = e.job.area.trim();
+  const run = async () => {
+    const c = new AbortController(); ctl.current?.abort(); ctl.current = c;
+    const now = live(), list = pickItems(rateItems(now)); // what is on screen at this moment
+    setBusy(true); setErr(''); setDone(null);
+    try {
+      const s = await askClaude;
+      if (!s || !(await s.limits().catch(() => null))?.webSearch) { setErr("Web search isn't available in this view, so rates can't be looked up here."); return; }
+      const res = await s(ratesPrompt(list, now.job.area, new Date().toLocaleDateString('en-CA')), { signal: c.signal, webSearch: true });
+      if (c.signal.aborted) return;
+      const found = readRates(extractJson(res.text), list, res.sources ?? []);
+      if (!found.size) { setErr('No usable rates came back. Nothing was changed. Try again, or make the item names more specific.'); return; }
+      const at = Date.now(), out = applyRates(live(), list, found, at);
+      edit(x => applyRates(x, list, found, at).est, out.changes.length ? 'Rates updated.' : undefined);
+      setDone(out);
+    } catch (x) {
+      const f = x as { code?: string; reason?: string };
+      if (f?.code !== 'cancelled') setErr(`${f?.code === 'web_search_unavailable' ? "Web search isn't available in this view." : describeError(f?.code, f?.reason === 'usage_limit')} No rates were changed.`);
+    } finally { if (ctl.current === c) setBusy(false); }
+  };
+  // Automatic runs: once per description, and once when an estimate with day-old rates is opened. Never on a timer,
+  // and never on an estimate that is ready to send, so a price already given to a customer doesn't move.
+  const seen = useRef<number | null>(null);
+  useEffect(() => {
+    const first = seen.current === null, fresh = e.briefAt > 0 && Date.now() - e.briefAt < 15_000 && e.briefAt !== seen.current;
+    seen.current = e.briefAt;
+    if (area && e.keepRates && !ready && (fresh || (first && isStale(items, Date.now())))) void run();
+  }, [e.briefAt]);
+  useEffect(() => () => ctl.current?.abort(), []);
+  const days = old ? Math.floor((Date.now() - old) / DAY) : 0;
+  return <div className="found rates">
+    <h3>Current rates</h3>
+    <p role="status">{busy ? `Searching the web for ${plural(Math.min(items.length, MAX_ITEMS), 'rate')} near ${area}. This can take a couple of minutes.`
+      : !area ? 'Add the city and state above to look up local wages and material prices.'
+        : !old ? 'Not looked up yet.' : `Oldest rate checked ${days === 0 ? 'today' : `${plural(days, 'day')} ago`}, for ${area}.${ready && days > 0 ? ' This estimate is ready to send, so its rates stay put until you update them.' : ''}`}</p>
+    {err && <p className="alert" role="alert">{err}</p>}
+    {done && !busy && <>
+      {done.changes.length > 0 ? <ul className="tasks">{done.changes.map((c, i) => { const p = change(c); return <li key={i}><span>{c.name}</span><b>{c.from ? `${money(D(c.from), true)} to ` : ''}{money(D(c.to), true)} per {c.unit}{p && !p.isZero() ? `, ${p.gt(0) ? 'up' : 'down'} ${percent(p.abs())}` : ''}</b></li>; })}</ul> : <p>No price needed changing.</p>}
+      {done.held > 0 && <p>{plural(done.held, 'price was', 'prices were')} left alone, because you typed it, the source wasn't confirmed or the jump looked too big. The going rate is shown beside each one. <button className="link" id="see-rates" onClick={() => go(e.costMode === 'detailed' ? 'contingency' : 'wage')}>See them</button></p>}
+      {done.missing.length > 0 && <p>Nothing found for: {done.missing.join(', ')}.</p>}
+    </>}
+    <div className="acts">
+      <button className="btn" id="rates-go" disabled={busy || hold || !area || !items.length} onClick={run}>{busy ? 'Searching…' : 'Update rates now'}</button>
+      {busy && <button className="btn" id="rates-stop" onClick={() => { ctl.current?.abort(); setBusy(false); }}>Stop</button>}
+    </div>
+    <Check id="keepRates" label="Update looked-up rates when I open this estimate" v={e.keepRates} on={keepRates => edit(x => ({ ...x, keepRates }))} />
+    <p className="hint">These are published prices and averages, not a quote from your supplier. Prices you type yourself are never changed.{items.length > MAX_ITEMS && ` ${MAX_ITEMS} are checked at a time, oldest first.`}</p>
+  </div>;
+}
 
 export function Board({ e, r, edit }: { e: Estimate; r: Result; edit: Edit }) {
   const set = (p: Partial<Estimate>) => edit(x => ({ ...x, ...p }));
@@ -29,6 +149,7 @@ export function Board({ e, r, edit }: { e: Estimate; r: Result; edit: Edit }) {
         <div>
           <h2>How many workers do I need?</h2>
           {e.payMode === 'single' || !r.workers ? <strong>{g ? (g.possible ? plural(g.workers, 'worker') : 'No crew fits') : '—'}</strong> : <strong>{plural(r.workers, 'worker')} set</strong>}
+          {r.H && <p>{fmtHours(r.H.toDecimalPlaces(1))} worker-hours in total</p>}
           <p>{!r.days ? 'Needs work hours, days and shift length' : e.payMode === 'mixed'
             ? (r.planOk ? `Covers the work in ${plural(r.days, 'day')}` : r.missingTrades.length ? 'A required trade is missing' : r.uncovered.gt('1e-20') ? `${fmtHours(r.uncovered)} worker-hours not covered` : r.onTime ? 'Crew plan needs checking' : `Late: ${plural(r.days, 'day')} needed`)
             : g && !g.possible ? `Fastest is ${plural(g.bestDays, 'day')}, you have ${r.daysAvailable}` : g && r.workers !== g.workers ? `You chose ${r.workers}: ${plural(r.days, 'day')}, ${r.onTime ? 'on time' : 'late'}` : `${plural(r.days, 'day')}, on time${r.rough ? '. Rough estimate' : ''}`}</p>

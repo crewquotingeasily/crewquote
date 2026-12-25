@@ -5,11 +5,12 @@ import './style.css';
 import { blankEstimate, localDate, sampleEstimate, uid, type Company, type Estimate } from './model';
 import { evaluate, fmtHours, money, plural, type Issue, type Section } from './engine';
 import { Library, browserStore, cleanEstimate, type SaveResult } from './storage';
+import { applyDraft } from './describe';
 import { readiness } from './readiness';
 import { customerQuote } from './customer';
 import { Goto, Issues } from './ui';
 import { CostSection, JobSection, PaySection, SectionBox, WorkSection, type Edit } from './sections';
-import { Board, Compare, ConfirmCtx, LibraryDialog, MathDialog, QuoteDialog, QuoteDoc, Summary, type Actions, type LibActions } from './panels';
+import { Board, Describe, Compare, ConfirmCtx, LibraryDialog, MathDialog, QuoteDialog, QuoteDoc, Summary, type Actions, type LibActions } from './panels';
 
 type View = null | 'library' | 'math' | 'quote';
 interface Toast { msg: string; undo?: () => void }
@@ -110,7 +111,7 @@ function App({ lib, boot }: { lib: Library; boot: Boot }) {
       <button className="btn ghost" id="open-library" onClick={() => { flush(); setView('library'); }}>Estimates</button>
       <button className="btn go" id="new-estimate" onClick={newEstimate}>New estimate</button>
     </div></header>
-    <div className="band"><div className="in"><Board e={est} r={r} edit={edit} /></div></div>
+    <div className="band"><div className="in"><Describe key={est.id} e={est} r={r} edit={edit} ready={ready.ready} live={() => live.current.est} startNew={(d, brief, area) => { const b = blankEstimate(lib.nextNumber()); show({ ...applyDraft({ ...b, job: { ...b.job, area } }, d, brief), briefAt: Date.now() }); }} /><Board e={est} r={r} edit={edit} /></div></div>
     <main className="in">
       <div className="left">
         {saved && saved !== 'pending' && !saved.ok && <p className="alert" role="alert">Not saved. {saved.reason} Your work stays on screen until you close this page, so copy a backup from Estimates.</p>}

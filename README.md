@@ -13,6 +13,8 @@ A construction estimating tool: crew size, price for a target margin, labor ceil
 - `src/engine.ts` every calculation, no UI. Exact decimals.
 - `src/model.ts` the estimate document and the sample job.
 - `src/customer.ts` the allow-list: the only fields a customer quote can contain.
+- `src/describe.ts` "Describe the job": the prompt, the checks on Claude's answer, and how it fills the task list.
+- `src/rates.ts` current rates: what to look up, and which answers are trusted enough to use.
 - `src/readiness.ts` what still needs confirming.
 - `src/storage.ts` browser saving, backup export and validated import.
 - `src/explain.ts` the summary sentence and "Show the math".
@@ -24,4 +26,6 @@ Choices worth knowing:
 - Under "actual hours", nobody is paid while waiting on a crew limit. Use "full shifts" if they are.
 - With the owner on a one-wage crew, the owner is one of the workers and works an equal share of the hours.
 - In a mixed crew the hours entered per role are the payroll; coverage is checked against the work.
+- "Describe the job" asks Claude and works only when the page is open in Claude, using the viewer's own account. Claude drafts tasks; the engine does the arithmetic. Anywhere else, tasks are typed in.
+- Looked-up rates come from web search through Claude. A price moves by itself only while it is still the looked-up value; typed prices, unconfirmed sources and jumps over 50% wait for a tap. Estimates that are ready to send don't move.
 - No local wage, tax or overtime rule is built in.

@@ -106,7 +106,7 @@ export function cleanEstimate(x: unknown, at = 'estimate', nested = false): Esti
   } as Estimate;
   oneOf(e.workMode, ['quick', 'detailed'], `${at}.workMode`); oneOf(e.costMode, ['quick', 'detailed'], `${at}.costMode`);
   oneOf(e.payMode, ['single', 'mixed'], `${at}.payMode`); oneOf(e.priceMode, ['price', 'budget'], `${at}.priceMode`);
-  oneOf(e.sequence, ['any', 'sequential'], `${at}.sequence`); oneOf(e.contingencyMode, ['flat', 'percent'], `${at}.contingencyMode`);
+  oneOf(e.briefDeadline, ['', 'stated', 'kept', 'assumed'], `${at}.briefDeadline`); oneOf(e.sequence, ['any', 'sequential'], `${at}.sequence`); oneOf(e.contingencyMode, ['flat', 'percent'], `${at}.contingencyMode`);
   oneOf(e.single.payBasis, ['actual', 'full'], `${at}.single.payBasis`);
   e.tasks.forEach((t, i) => oneOf(t.method, ['rate', 'full', 'adjusted'], `${at}.tasks[${i}].method`));
   e.costs.forEach((c, i) => {
