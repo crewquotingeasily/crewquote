@@ -6,7 +6,8 @@ import type { Readiness } from './readiness';
 import { exportJson, parseBackup, type Library } from './storage';
 import { customerQuote, type CustomerQuote } from './customer';
 import { hasUnsupported, quotePdf } from './pdf';
-import { askClaude, canPrint, canSaveFiles, fileName, framed, saveFile } from './platform';
+import { checkKey } from './api';
+import { askClaude, canConnect, canPrint, canSaveFiles, connect, connected, disconnect, fileName, framed, saveFile } from './platform';
 import { STARTERS, applyDraft, describeError, describePrompt, readDraft, type Draft } from './describe';
 import { DAY, MAX_ITEMS, applyRates, change, extractJson, isStale, pickItems, rateItems, ratesPrompt, readRates } from './rates';
 import { Check, Dialog, Field, Goto, Switch } from './ui';
@@ -18,16 +19,16 @@ const who = (e: Estimate, r: Result) => e.payMode === 'single' ? 'base pay per w
 /** Plain words in; tasks, worker-hours, a crew and materials out. Mounted per estimate, so leaving one cancels its request. */
 export function Describe({ e, r, edit, startNew, ready, live }: { e: Estimate; r: Result; edit: Edit; startNew: (d: Draft, brief: string, area: string) => void; ready: boolean; live: () => Estimate }) {
   const [text, setText] = useState(e.isSample ? '' : e.brief), [area, setArea] = useState(e.job.area), [busy, setBusy] = useState(false), [err, setErr] = useState('');
-  const [can, setCan] = useState(framed), [ask, setAsk] = useState<string[] | null>(null);
+  const [can, setCan] = useState(framed || connected()), [ask, setAsk] = useState<string[] | null>(null);
   const ctl = useRef<AbortController | null>(null), box = useRef<HTMLTextAreaElement>(null), go = useContext(Goto);
-  useEffect(() => { askClaude.then(s => setCan(!!s)); return () => ctl.current?.abort(); }, []);
+  useEffect(() => { askClaude().then(s => setCan(!!s)); return () => ctl.current?.abort(); }, []);
   const type = (v: string) => { setText(v); if (!e.isSample) edit(x => ({ ...x, brief: v })); };
   const place = (v: string) => { setArea(v); if (!e.isSample) edit(x => ({ ...x, job: { ...x.job, area: v } })); };
   const run = async () => {
     const c = new AbortController(); ctl.current = c;
     setBusy(true); setErr(''); setAsk(null);
     try {
-      const s = await askClaude;
+      const s = await askClaude();
       if (!s) { setCan(false); return; }
       const d = readDraft(await s.json(describePrompt(text, e.isSample ? '8' : e.job.hoursPerDay), { signal: c.signal }));
       if (c.signal.aborted) return;
@@ -36,8 +37,8 @@ export function Describe({ e, r, edit, startNew, ready, live }: { e: Estimate; r
       if (e.isSample) startNew(d, text, area);
       else { if (!area.trim()) setArea(d.area); edit(x => ({ ...applyDraft(x, d, text), briefAt: Date.now() }), 'Tasks and materials updated from your description.'); }
     } catch (x) {
-      const f = x as { code?: string; reason?: string };
-      if (f?.code !== 'cancelled') setErr(describeError(f?.code, f?.reason === 'usage_limit'));
+      const f = x as { code?: string; reason?: string; detail?: string };
+      if (f?.code !== 'cancelled') setErr(describeError(f?.code, f?.reason === 'usage_limit', f?.detail));
     } finally { if (ctl.current === c) setBusy(false); }
   };
   const lines = (s: string) => s.split('\n').filter(Boolean);
@@ -48,8 +49,8 @@ export function Describe({ e, r, edit, startNew, ready, live }: { e: Estimate; r
   useLayoutEffect(() => { if (cursor.current !== null) box.current?.setSelectionRange(cursor.current, cursor.current); cursor.current = null; }, [text]);
   const put = (v: string, at = v.length) => { cursor.current = at; box.current?.focus(); type(v); };
   const answer = (q: string) => put(`${text.trim()}\n${q} `);
-  const away = <p className="hint">Open CrewQuote in Claude to describe a job in your own words, get the hours and crew worked out, and look up current rates. Here, add your tasks below.</p>;
-  if (!can && !done) return away;
+  const away = canConnect ? <><p>Say what the job is, and get the tasks, hours, crew and current local rates. Or skip this and add your tasks below.</p><Connect onDone={() => setCan(true)} /></> : <p className="hint">Open CrewQuote in Claude to describe a job in your own words, get the hours and crew worked out, and look up current rates. Here, add your tasks below.</p>;
+  if (!can && !done && !canConnect) return away;
   return <section className="describe" aria-labelledby="describe-h">
     <h2 id="describe-h">Describe the job</h2>
     {can && <>
@@ -76,7 +77,34 @@ export function Describe({ e, r, edit, startNew, ready, live }: { e: Estimate; r
     </div>}
     {questions.length > 0 && !busy && <div className="found"><p><b>Answering these would sharpen it</b></p>{questions.map((q, i) => can ? <button key={i} className="btn small ask" id={`ask-${i}`} onClick={() => answer(q)}>{q}</button> : <p key={i}>{q}</p>)}</div>}
     {can && !e.isSample && <Rates e={e} edit={edit} ready={ready} live={live} hold={busy} />}
+    {can && canConnect && <p className="hint">Using your own Claude API key. <button className="link" id="disconnect" onClick={() => { ctl.current?.abort(); disconnect(); setCan(false); setAsk(null); setErr(''); }}>Remove it from this browser</button></p>}
   </section>;
+}
+
+/** Website only: the visitor's own key, checked with a free request before it is kept. */
+function Connect({ onDone }: { onDone: () => void }) {
+  const [key, setKey] = useState(''), [remember, setRemember] = useState(true), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const go = async () => {
+    const k = key.trim(); setBusy(true); setErr('');
+    const bad = await checkKey(k);
+    setBusy(false);
+    if (bad) { setErr(describeError(bad.code, false, bad.detail)); return; }
+    connect(k, remember); setKey(''); onDone();
+  };
+  return <details className="connect-wrap"><summary>Connect Claude to use this</summary><form className="found connect" onSubmit={x => { x.preventDefault(); if (key.trim() && !busy) void go(); }}>
+    <p>Claude needs your own API key, once. It isn't the same as a Claude app subscription and is paid for separately.</p>
+    <ol className="dots steps">
+      <li><a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer noopener">Open the Claude Console</a>, sign in and add a few dollars of credit.</li>
+      <li>Set a monthly spend limit there, so you decide the most it can use.</li>
+      <li>Create a key, copy it and paste it here.</li>
+    </ol>
+    <label htmlFor="f-apikey">Claude API key</label>
+    <div className="box key"><input id="f-apikey" type="password" autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="sk-ant-…" value={key} disabled={busy} onChange={x => setKey(x.target.value)} /></div>
+    <Check id="remember" label="Remember it in this browser" v={remember} on={setRemember} />
+    <div className="acts"><button className="btn go" id="connect" type="submit" disabled={busy || !key.trim()}>{busy ? 'Checking the key…' : 'Connect'}</button></div>
+    {err && <p className="alert" role="alert">{err}</p>}
+    <p className="hint">Each description and rate search is charged to your Claude account, including the automatic rate updates. The key stays in this browser and goes only to Claude. Don't connect on a shared computer.</p>
+  </form></details>;
 }
 
 /** Looks up current rates: right after a job is described, when an estimate with old rates is opened, or on request. */
@@ -89,7 +117,7 @@ function Rates({ e, edit, ready, live, hold }: { e: Estimate; edit: Edit; ready:
     const now = live(), list = pickItems(rateItems(now)); // what is on screen at this moment
     setBusy(true); setErr(''); setDone(null);
     try {
-      const s = await askClaude;
+      const s = await askClaude();
       if (!s || !(await s.limits().catch(() => null))?.webSearch) { setErr("Web search isn't available in this view, so rates can't be looked up here."); return; }
       const res = await s(ratesPrompt(list, now.job.area, new Date().toLocaleDateString('en-CA')), { signal: c.signal, webSearch: true });
       if (c.signal.aborted) return;
@@ -99,8 +127,8 @@ function Rates({ e, edit, ready, live, hold }: { e: Estimate; edit: Edit; ready:
       edit(x => applyRates(x, list, found, at).est, out.changes.length ? 'Rates updated.' : undefined);
       setDone(out);
     } catch (x) {
-      const f = x as { code?: string; reason?: string };
-      if (f?.code !== 'cancelled') setErr(`${f?.code === 'web_search_unavailable' ? "Web search isn't available in this view." : describeError(f?.code, f?.reason === 'usage_limit')} No rates were changed.`);
+      const f = x as { code?: string; reason?: string; detail?: string };
+      if (f?.code !== 'cancelled') setErr(`${f?.code === 'web_search_unavailable' ? "Web search isn't available in this view." : describeError(f?.code, f?.reason === 'usage_limit', f?.detail)} No rates were changed.`);
     } finally { if (ctl.current === c) setBusy(false); }
   };
   // Automatic runs: once per description, and once when an estimate with day-old rates is opened. Never on a timer,

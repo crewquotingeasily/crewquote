@@ -49,7 +49,7 @@ const srv = http.createServer((q, s) => { s.setHeader('content-type', 'text/html
     await f.click('#describe-go'); await f.click('#describe-stop'); await f.waitForTimeout(900); ok('stop works', !(await f.locator('#describe-stop').count()) && !(await f.locator('.describe > .alert').count()));
   };
   const fail = async open => {
-    for (const [q, re] of [['?fail=rate_limited', /busy/], ['?fail=not_granted', /isn't allowed/], ['?fail=zzz', /couldn't be reached/]]) { const f = await open(q); await f.locator('#f-brief').fill('Reroof a house'); await f.click('#describe-go'); await f.waitForSelector('.describe > .alert'); ok(`message for ${q}`, re.test(await f.locator('.describe > .alert').innerText())); }
+    for (const [q, re] of [['?fail=rate_limited', /too many requests/], ['?fail=not_granted', /isn't allowed/], ['?fail=zzz', /couldn't be reached/]]) { const f = await open(q); await f.locator('#f-brief').fill('Reroof a house'); await f.click('#describe-go'); await f.waitForSelector('.describe > .alert'); ok(`message for ${q}`, re.test(await f.locator('.describe > .alert').innerText())); }
     let f = await open('?nosearch=1'); await f.locator('#f-brief').fill('Reroof a house'); await f.locator('#f-area').fill('Tampa, FL'); await f.click('#describe-go'); await f.waitForSelector('.rates .alert'); ok('no web search: hours still work', /isn't available/.test(await f.locator('.rates .alert').innerText()) && /82/.test(await f.locator('.found .big').innerText()));
     f = await open('?none=1'); await f.waitForTimeout(100); ok('without Claude the box is hidden', !(await f.locator('#f-brief').count()) && /Open CrewQuote in Claude/.test(await f.locator('.band').innerText()));
   };

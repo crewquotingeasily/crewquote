@@ -1,5 +1,6 @@
 // The app runs two ways: as an ordinary web page, and inside a claude.ai artifact, where
 // window.print and direct downloads are blocked and files go through the downloads capability.
+import { forgetKey, keepKey, ownClaude, savedKey } from './api';
 interface Downloads { save(r: { filename: string; data: string | Blob | ArrayBuffer }): Promise<unknown> }
 export interface Sample {
   (input: string, o?: { signal?: AbortSignal; webSearch?: boolean; cache?: boolean }): Promise<{ text: string; truncated: boolean; sources?: { url: string; title: string }[] }>;
@@ -16,8 +17,15 @@ declare global { interface Window { claude?: ClaudeHost } }
 export const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
 export const canPrint = !framed;
 const downloads: Promise<Downloads | null> = framed && window.claude?.use ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null);
-/** Asking Claude works only inside a Claude viewer. Null anywhere else. */
-export const askClaude: Promise<Sample | null> = framed && window.claude?.use ? window.claude.use('sample').catch(() => null) : Promise.resolve(null);
+const viewer: Promise<Sample | null> = framed && window.claude?.use ? window.claude.use('sample').catch(() => null) : Promise.resolve(null);
+/** On the website the visitor connects their own key; inside a Claude viewer, Claude is already there. */
+export const canConnect = !framed;
+let own = canConnect ? savedKey() : '';
+export const connected = () => !!own;
+export function connect(key: string, remember: boolean) { own = key; return keepKey(key, remember); }
+export function disconnect() { own = ''; forgetKey(); }
+/** Null when Claude can't be asked from here. */
+export const askClaude = (): Promise<Sample | null> => (own ? Promise.resolve(ownClaude(own)) : viewer);
 export const canSaveFiles: Promise<boolean> = framed ? downloads.then(Boolean) : Promise.resolve(true);
 
 /** Resolves to null on success (or when the person says no), otherwise a message to show. */

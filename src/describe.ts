@@ -111,9 +111,12 @@ export function applyDraft(e: Estimate, d: Draft, brief: string): Estimate {
   return { ...next, briefDeadline: 'assumed', job: { ...next.job, days: days ? String(days) : '' } };
 }
 
-export function describeError(code: string | undefined, usage: boolean): string {
+export function describeError(code: string | undefined, usage: boolean, detail?: string): string {
   switch (code) {
-    case 'rate_limited': return usage ? "You've reached your Claude usage limit. Try again later, or add the tasks yourself below." : 'Claude is busy with other requests. Try again in a minute.';
+    case 'bad_key': return "Claude didn't accept that key. It may be mistyped, turned off or deleted.";
+    case 'billing': return 'Your Claude API account needs credit. Add some in the Claude Console, then try again.';
+    case 'not_accepted': return detail ? `Claude turned the request down: "${detail}"` : 'Claude turned the request down. Check your account in the Claude Console.';
+    case 'rate_limited': return usage ? "You've reached your Claude usage limit. Try again later, or add the tasks yourself below." : 'Claude is getting too many requests, or your account reached its limit. Try again in a few minutes.';
     case 'not_granted': return "This page isn't allowed to ask Claude. Reopen it and choose Allow, or add the tasks yourself below.";
     case 'session_expired': return 'Sign in to Claude again, then retry.';
     case 'invalid_json': case 'empty_completion': return "Claude's answer couldn't be read. Try again, or shorten the description.";

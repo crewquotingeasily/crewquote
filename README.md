@@ -9,6 +9,8 @@ Website: https://crewquotingeasily.github.io/crewquote/
     npm test                   # calculation, storage, import and quote tests
     npm run build              # writes one self-contained file, dist/index.html
     node tests/browser.cjs     # end-to-end check of the built file (needs Playwright and Chromium)
+    node tests/framed.cjs      # the same page inside Claude, with stand-in answers
+    node tests/website.cjs     # connecting an API key on the website, with stand-in answers
 
 `dist/index.html` runs on its own: open it in a browser or put it on any static host. Every push to `main` is tested, built and put on the website by `.github/workflows/site.yml`.
 
@@ -28,6 +30,6 @@ Choices worth knowing:
 - Under "actual hours", nobody is paid while waiting on a crew limit. Use "full shifts" if they are.
 - With the owner on a one-wage crew, the owner is one of the workers and works an equal share of the hours.
 - In a mixed crew the hours entered per role are the payroll; coverage is checked against the work.
-- "Describe the job" asks Claude and works only when the page is open in Claude, using the viewer's own account. Claude drafts tasks; the engine does the arithmetic. Anywhere else, tasks are typed in.
+- "Describe the job" asks Claude: through the viewer's account when the page is open in Claude, and with the visitor's own API key on the website (`src/api.ts`). The key stays in their browser and is never put in this repository. Claude drafts tasks; the engine does the arithmetic. Without a key, tasks are typed in.
 - Looked-up rates come from web search through Claude. A price moves by itself only while it is still the looked-up value; typed prices, unconfirmed sources and jumps over 50% wait for a tap. Estimates that are ready to send don't move.
 - No local wage, tax or overtime rule is built in.
